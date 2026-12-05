@@ -14,7 +14,6 @@ export const GAME_KEYS: readonly GameKey[] = [
   'tug',
   'colorwar',
   'quoridor',
-  'laser',
 ] as const;
 
 export interface GameStats {
@@ -58,7 +57,6 @@ export function createDefaultAllStats(): AllStats {
     tug: createDefaultGameStats(),
     colorwar: createDefaultGameStats(),
     quoridor: createDefaultGameStats(),
-    laser: createDefaultGameStats(),
   };
 }
 

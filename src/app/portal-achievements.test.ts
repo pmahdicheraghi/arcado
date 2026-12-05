@@ -3,7 +3,7 @@ import { base64UrlEncode, computeAchievementProgress } from './portal.ts';
 import type { AllStats, GameKey } from './stats.ts';
 
 function emptyStats(): AllStats {
-  const keys: GameKey[] = ['tic', 'memory', 'reaction', 'connect', 'dots', 'othello', 'nim', 'tug', 'colorwar', 'quoridor', 'laser'];
+  const keys: GameKey[] = ['tic', 'memory', 'reaction', 'connect', 'dots', 'othello', 'nim', 'tug', 'colorwar', 'quoridor'];
   const out = {} as AllStats;
   for (const key of keys) {
     out[key] = {

@@ -15,7 +15,6 @@ import { NimPage } from '../pages/nim/NimPage';
 import { TugOfWarPage } from '../pages/tug-of-war/TugOfWarPage';
 import { ColorWarPage } from '../pages/color-war/ColorWarPage';
 import { QuoridorPage } from '../pages/quoridor/QuoridorPage';
-import { LaserDuelPage } from '../pages/laser/LaserDuelPage';
 import { GameSetupDialog } from '../components/GameSetupDialog';
 import { StatsPage } from '../components/StatsDialog';
 import { translate, useI18n, type Language } from './i18n';
@@ -143,8 +142,7 @@ export function ReactApp(): ReactElement {
       nextView === 'nim' ||
       nextView === 'tug' ||
       nextView === 'colorwar' ||
-      nextView === 'quoridor' ||
-      nextView === 'laser'
+      nextView === 'quoridor'
     ) {
       window.history.pushState(historyStateFor('setup'), '');
       setPendingGame(nextView);
@@ -204,7 +202,6 @@ export function ReactApp(): ReactElement {
       {view === 'tug' && <TugOfWarPage setup={gameSetup} playerNames={activePlayerNames} onExit={returnToMenu} />}
       {view === 'colorwar' && <ColorWarPage setup={gameSetup} playerNames={activePlayerNames} onExit={returnToMenu} />}
       {view === 'quoridor' && <QuoridorPage setup={gameSetup} playerNames={activePlayerNames} onExit={returnToMenu} />}
-      {view === 'laser' && <LaserDuelPage setup={gameSetup} playerNames={activePlayerNames} onExit={returnToMenu} />}
       {pendingGame && (
         <GameSetupDialog
           gameTitle={gameTitle(pendingGame, language)}
@@ -245,7 +242,6 @@ function viewFromHistory(state: unknown): HistoryView | null {
     value === 'tug' ||
     value === 'colorwar' ||
     value === 'quoridor' ||
-    value === 'laser' ||
     value === 'setup' ||
     value === 'stats'
     ? (value as HistoryView)
@@ -262,7 +258,6 @@ function gameTitle(view: Exclude<View, 'menu' | 'settings' | 'stats'>, language:
   if (view === 'tug') return translate(language, 'tugOfWar');
   if (view === 'colorwar') return translate(language, 'colorwar');
   if (view === 'quoridor') return translate(language, 'quoridor');
-  if (view === 'laser') return translate(language, 'laserDuel');
   return translate(language, 'othello');
 }
 
@@ -772,50 +767,6 @@ function MenuPage({ onNavigate }: { onNavigate: (view: View) => void }) {
           secondMeta={
             <>
               <Icon name="bot" /> {t('sixWalls')}
-            </>
-          }
-          onSelect={onNavigate}
-        />
-        <GameCard
-          view="laser"
-          number={t('laserOptics')}
-          title={t('laserDuel')}
-          description={t('laserDescription')}
-          visual={
-            <div className="laser-mini-board">
-              <span className="laser-mini-cell">
-                <i className="laser-mini-core" />
-              </span>
-              <span className="laser-mini-cell">
-                <i className="laser-mini-mirror-slash" />
-              </span>
-              <span className="laser-mini-cell" />
-              <span className="laser-mini-cell" />
-              <span className="laser-mini-cell" />
-              <span className="laser-mini-cell" />
-              <span className="laser-mini-cell" />
-              <span className="laser-mini-cell" />
-              <span className="laser-mini-cell">
-                <i className="laser-mini-mirror-slash" />
-              </span>
-              <span className="laser-mini-cell" />
-              <span className="laser-mini-cell" />
-              <span className="laser-mini-cell">
-                <i className="laser-mini-emitter" />
-              </span>
-              <svg className="laser-mini-svg-beam" viewBox="0 0 160 118">
-                <polyline points="143,101 17,101 17,17 59,17" className="laser-mini-beam-line" />
-              </svg>
-            </div>
-          }
-          firstMeta={
-            <>
-              <Icon name="grid" /> {t('twentyFiveCells')}
-            </>
-          }
-          secondMeta={
-            <>
-              <Icon name="zap" /> {t('laserBounce')}
             </>
           }
           onSelect={onNavigate}
