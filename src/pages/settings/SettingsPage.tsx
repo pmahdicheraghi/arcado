@@ -1,11 +1,19 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { animateIn } from '../../app/animation';
 import { Settings, SettingKey } from '../../app/settings';
 import { Icon } from '../../components/react-layout';
 import { useI18n, type TranslationKey } from '../../app/i18n';
 import { LanguageSelect } from '../../components/LanguageSelect';
 import { playTapSound } from '../../app/sfx';
-import { PLAYER_NAME_MAX_LENGTH, type PlayerNames } from '../../app/player-names';
+import {
+  getPortalClientId,
+  getPortalDisplayName,
+  hasEnvPortalClientId,
+  logoutPortal,
+  setPortalClientId,
+  startPortalLogin,
+  type PortalSession,
+} from '../../app/portal';
 import './settings.css';
 
 type SettingOption = { key: SettingKey; label: TranslationKey; description: TranslationKey };
@@ -19,19 +27,46 @@ const OPTIONS: SettingOption[] = [
 
 export function SettingsPage({
   settings,
-  playerNames,
+  portalSession,
+  portalError,
+  onPortalSessionChange,
   onChange,
-  onPlayerNameChange,
   onBack,
 }: {
   settings: Settings;
-  playerNames: PlayerNames;
+  portalSession: PortalSession | null;
+  portalError: string | null;
+  onPortalSessionChange: (session: PortalSession | null) => void;
   onChange: (key: SettingKey) => void;
-  onPlayerNameChange: (player: keyof PlayerNames, name: string) => void;
   onBack: () => void;
 }) {
   const { t } = useI18n();
+  const [clientId, setClientId] = useState(() => getPortalClientId());
+  const [localError, setLocalError] = useState<string | null>(null);
+  const envClientConfigured = hasEnvPortalClientId();
   useEffect(() => animateIn('.settings-intro > *, .settings-row, .settings-note, .settings-version, .settings-back'), []);
+
+  const portalName = getPortalDisplayName(portalSession?.profile);
+  const activeError = localError || portalError;
+
+  const handleSignIn = async () => {
+    playTapSound();
+    setLocalError(null);
+    if (!envClientConfigured) {
+      setPortalClientId(clientId);
+    }
+    try {
+      await startPortalLogin();
+    } catch (err) {
+      setLocalError(err instanceof Error ? err.message : 'Unable to start Portal sign-in');
+    }
+  };
+
+  const handleSignOut = async () => {
+    playTapSound();
+    await logoutPortal();
+    onPortalSessionChange(null);
+  };
 
   return (
     <main className="shell settings-screen">
@@ -62,29 +97,50 @@ export function SettingsPage({
         <p>{t('settingsIntro')}</p>
       </section>
       <section className="settings-list" aria-label={t('gamePreferences')}>
-        {(['X', 'O'] as const).map((player) => {
-          const label = player === 'X' ? t('player1') : t('player2');
-          return (
-            <label className="settings-row settings-name-row" key={player}>
-              <div className="settings-copy">
-                <strong>{label}</strong>
-                <span>{t('playerNameDescription')}</span>
-              </div>
-              <span className={`settings-name-field player-${player.toLowerCase()}`}>
-                <b aria-hidden="true">{player === 'X' ? '×' : '○'}</b>
+        <div className="settings-row settings-portal-row">
+          <div className="settings-copy">
+            <strong>{t('portalAccount')}</strong>
+            <span>
+              {portalSession
+                ? t('portalConnectedAs', {
+                    name: portalName || portalSession.profile.sub,
+                  })
+                : t('portalAccountDescription')}
+            </span>
+            {!portalSession && !envClientConfigured && (
+              <div className="settings-portal-client">
                 <input
                   type="text"
-                  value={playerNames[player]}
-                  maxLength={PLAYER_NAME_MAX_LENGTH}
-                  placeholder={label}
-                  aria-label={label}
+                  value={clientId}
+                  placeholder={t('portalClientIdPlaceholder')}
+                  aria-label={t('portalClientIdLabel')}
                   autoComplete="off"
-                  onChange={(event) => onPlayerNameChange(player, event.target.value)}
+                  onChange={(event) => {
+                    const next = event.target.value;
+                    setClientId(next);
+                    setPortalClientId(next);
+                  }}
                 />
-              </span>
-            </label>
-          );
-        })}
+                <small>{t('portalClientIdHint')}</small>
+              </div>
+            )}
+            {activeError && <small className="settings-portal-error">{t('portalError', { error: activeError })}</small>}
+          </div>
+          {portalSession ? (
+            <button type="button" className="settings-portal-btn is-connected" onClick={handleSignOut}>
+              {t('portalSignOut')}
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="settings-portal-btn"
+              disabled={!envClientConfigured && !clientId.trim()}
+              onClick={handleSignIn}
+            >
+              {t('portalSignIn')}
+            </button>
+          )}
+        </div>
         <div className="settings-row settings-language-row">
           <div className="settings-copy">
             <strong>{t('language')}</strong>

@@ -15,12 +15,21 @@ import { NimPage } from '../pages/nim/NimPage';
 import { TugOfWarPage } from '../pages/tug-of-war/TugOfWarPage';
 import { ColorWarPage } from '../pages/color-war/ColorWarPage';
 import { QuoridorPage } from '../pages/quoridor/QuoridorPage';
+import { LaserDuelPage } from '../pages/laser/LaserDuelPage';
 import { GameSetupDialog } from '../components/GameSetupDialog';
 import { StatsPage } from '../components/StatsDialog';
 import { translate, useI18n, type Language } from './i18n';
 import { animateIn } from './animation';
 import { Icon } from '../components/react-layout';
-import { limitPlayerName, loadPlayerNames, normalizePlayerName, savePlayerNames, type PlayerNames } from './player-names';
+import { normalizePlayerName, type PlayerNames } from './player-names';
+import {
+  getPortalDisplayName,
+  handlePortalCallbackIfPresent,
+  loadPortalSession,
+  syncAchievementsToPortal,
+  type PortalSession,
+} from './portal';
+import { loadStats } from './stats';
 
 type HistoryView = View | 'setup';
 const HISTORY_VIEW_KEY = 'sideQuestView';
@@ -31,13 +40,25 @@ export function ReactApp(): ReactElement {
   const [pendingGame, setPendingGame] = useState<Exclude<View, 'menu' | 'settings' | 'stats'> | null>(null);
   const [gameSetup, setGameSetup] = useState<GameSetup>({ mode: 'bot', difficulty: 'normal', rounds: 3 });
   const [settings, setSettings] = useState<Settings>(() => loadSettings());
-  const [playerNames, setPlayerNames] = useState<PlayerNames>(() => loadPlayerNames());
+  const [portalSession, setPortalSession] = useState<PortalSession | null>(() => loadPortalSession());
+  const [portalError, setPortalError] = useState<string | null>(null);
   const musicRef = useRef<MusicController | null>(null);
 
   if (!musicRef.current) musicRef.current = new MusicController(settings.music);
 
   useEffect(() => {
     initEitaaSdk();
+    void handlePortalCallbackIfPresent()
+      .then(({ session, error }) => {
+        if (error) setPortalError(error);
+        if (session) {
+          setPortalSession(session);
+          void syncAchievementsToPortal(loadStats());
+        }
+      })
+      .catch((err) => {
+        setPortalError(err instanceof Error ? err.message : 'Portal callback failed');
+      });
   }, []);
 
   useEffect(() => {
@@ -103,20 +124,13 @@ export function ReactApp(): ReactElement {
     });
   };
 
-  const updatePlayerName = (player: keyof PlayerNames, name: string) => {
-    setPlayerNames((current) => {
-      const next = { ...current, [player]: limitPlayerName(name) };
-      savePlayerNames(next);
-      return next;
-    });
-  };
-
+  const portalPlayerName = normalizePlayerName(getPortalDisplayName(portalSession?.profile));
   const activePlayerNames: PlayerNames = {
-    X: normalizePlayerName(playerNames.X) || translate(language, 'player1'),
+    X: portalPlayerName || translate(language, 'player1'),
     O:
       gameSetup.mode === 'bot'
         ? translate(language, `${gameSetup.difficulty}Bot`)
-        : normalizePlayerName(playerNames.O) || translate(language, 'player2'),
+        : translate(language, 'player2'),
   };
 
   const navigate = (nextView: View) => {
@@ -132,7 +146,8 @@ export function ReactApp(): ReactElement {
       nextView === 'nim' ||
       nextView === 'tug' ||
       nextView === 'colorwar' ||
-      nextView === 'quoridor'
+      nextView === 'quoridor' ||
+      nextView === 'laser'
     ) {
       window.history.pushState(historyStateFor('setup'), '');
       setPendingGame(nextView);
@@ -171,13 +186,17 @@ export function ReactApp(): ReactElement {
       {view === 'settings' && (
         <SettingsPage
           settings={settings}
-          playerNames={playerNames}
+          portalSession={portalSession}
+          portalError={portalError}
+          onPortalSessionChange={(nextSession) => {
+            setPortalSession(nextSession);
+            setPortalError(null);
+          }}
           onChange={updateSetting}
-          onPlayerNameChange={updatePlayerName}
           onBack={returnToMenu}
         />
       )}
-      {view === 'stats' && <StatsPage onBack={returnToMenu} />}
+      {view === 'stats' && <StatsPage portalSession={portalSession} onBack={returnToMenu} />}
       {view === 'tic' && <TicTacToePage setup={gameSetup} playerNames={activePlayerNames} onExit={returnToMenu} />}
       {view === 'memory' && <MemoryMatchPage setup={gameSetup} playerNames={activePlayerNames} onExit={returnToMenu} />}
       {view === 'reaction' && <ReactionDuelPage setup={gameSetup} playerNames={activePlayerNames} onExit={returnToMenu} />}
@@ -188,6 +207,7 @@ export function ReactApp(): ReactElement {
       {view === 'tug' && <TugOfWarPage setup={gameSetup} playerNames={activePlayerNames} onExit={returnToMenu} />}
       {view === 'colorwar' && <ColorWarPage setup={gameSetup} playerNames={activePlayerNames} onExit={returnToMenu} />}
       {view === 'quoridor' && <QuoridorPage setup={gameSetup} playerNames={activePlayerNames} onExit={returnToMenu} />}
+      {view === 'laser' && <LaserDuelPage setup={gameSetup} playerNames={activePlayerNames} onExit={returnToMenu} />}
       {pendingGame && (
         <GameSetupDialog
           gameTitle={gameTitle(pendingGame, language)}
@@ -228,6 +248,7 @@ function viewFromHistory(state: unknown): HistoryView | null {
     value === 'tug' ||
     value === 'colorwar' ||
     value === 'quoridor' ||
+    value === 'laser' ||
     value === 'setup' ||
     value === 'stats'
     ? (value as HistoryView)
@@ -244,6 +265,7 @@ function gameTitle(view: Exclude<View, 'menu' | 'settings' | 'stats'>, language:
   if (view === 'tug') return translate(language, 'tugOfWar');
   if (view === 'colorwar') return translate(language, 'colorwar');
   if (view === 'quoridor') return translate(language, 'quoridor');
+  if (view === 'laser') return translate(language, 'laserDuel');
   return translate(language, 'othello');
 }
 
@@ -753,6 +775,50 @@ function MenuPage({ onNavigate }: { onNavigate: (view: View) => void }) {
           secondMeta={
             <>
               <Icon name="bot" /> {t('sixWalls')}
+            </>
+          }
+          onSelect={onNavigate}
+        />
+        <GameCard
+          view="laser"
+          number={t('laserOptics')}
+          title={t('laserDuel')}
+          description={t('laserDescription')}
+          visual={
+            <div className="laser-mini-board">
+              <span className="laser-mini-cell">
+                <i className="laser-mini-core" />
+              </span>
+              <span className="laser-mini-cell">
+                <i className="laser-mini-mirror-slash" />
+              </span>
+              <span className="laser-mini-cell" />
+              <span className="laser-mini-cell" />
+              <span className="laser-mini-cell" />
+              <span className="laser-mini-cell" />
+              <span className="laser-mini-cell" />
+              <span className="laser-mini-cell" />
+              <span className="laser-mini-cell">
+                <i className="laser-mini-mirror-slash" />
+              </span>
+              <span className="laser-mini-cell" />
+              <span className="laser-mini-cell" />
+              <span className="laser-mini-cell">
+                <i className="laser-mini-emitter" />
+              </span>
+              <svg className="laser-mini-svg-beam" viewBox="0 0 160 118">
+                <polyline points="143,101 17,101 17,17 59,17" className="laser-mini-beam-line" />
+              </svg>
+            </div>
+          }
+          firstMeta={
+            <>
+              <Icon name="grid" /> {t('twentyFiveCells')}
+            </>
+          }
+          secondMeta={
+            <>
+              <Icon name="zap" /> {t('laserBounce')}
             </>
           }
           onSelect={onNavigate}

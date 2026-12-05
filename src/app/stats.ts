@@ -1,4 +1,5 @@
 import type { GameDifficulty, View } from './types';
+import { syncAchievementsToPortal } from './portal';
 
 export type GameKey = Exclude<View, 'menu' | 'settings' | 'stats'>;
 
@@ -13,6 +14,7 @@ export const GAME_KEYS: readonly GameKey[] = [
   'tug',
   'colorwar',
   'quoridor',
+  'laser',
 ] as const;
 
 export interface GameStats {
@@ -56,6 +58,7 @@ export function createDefaultAllStats(): AllStats {
     tug: createDefaultGameStats(),
     colorwar: createDefaultGameStats(),
     quoridor: createDefaultGameStats(),
+    laser: createDefaultGameStats(),
   };
 }
 
@@ -129,6 +132,7 @@ export function recordMatchResult(
   };
 
   saveStats(all);
+  void syncAchievementsToPortal(all);
   return all;
 }
 

@@ -209,3 +209,58 @@ html[dir='rtl'] .language-select .icon {
 html[dir='rtl'] .settings-back .icon-arrow {
   transform: none;
 }
+.settings-portal-row {
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+.settings-portal-row .settings-copy {
+  flex: 1 1 210px;
+}
+.settings-portal-client {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+}
+.settings-portal-client input {
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: var(--border-thin) solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--panel-2);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: var(--text-detail);
+}
+.settings-portal-client small,
+.settings-portal-error {
+  color: var(--muted);
+  font-size: var(--text-caption);
+  line-height: 1.4;
+}
+.settings-portal-error {
+  color: var(--orange);
+  margin-top: 4px;
+}
+.settings-portal-btn {
+  flex: 0 0 auto;
+  min-height: 38px;
+  padding: 8px 14px;
+  border: var(--border-thin) solid var(--acid);
+  border-radius: var(--radius-sm);
+  background: var(--acid);
+  color: var(--ink-on-acid);
+  font: inherit;
+  font-size: var(--text-detail);
+  font-weight: 600;
+  cursor: pointer;
+}
+.settings-portal-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.settings-portal-btn.is-connected {
+  background: transparent;
+  color: var(--ink);
+  border-color: var(--line-strong);
+}

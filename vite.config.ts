@@ -14,4 +14,13 @@ export default defineConfig({
     __APP_COMMIT__: JSON.stringify(commit),
   },
   plugins: [react()],
+  server: {
+    proxy: {
+      '/portal-proxy': {
+        target: 'https://portal.app.mcheraghi.ir',
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/portal-proxy/, ''),
+      },
+    },
+  },
 });
