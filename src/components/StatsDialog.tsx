@@ -12,13 +12,7 @@ import {
 import { playTapSound } from '../app/sfx';
 import { animateIn } from '../app/animation';
 
-export function StatsPage({
-  portalSession,
-  onBack,
-}: {
-  portalSession: PortalSession | null;
-  onBack: () => void;
-}): ReactElement {
+export function StatsPage({ portalSession, onBack }: { portalSession: PortalSession | null; onBack: () => void }): ReactElement {
   const { language, t } = useI18n();
   const [stats] = useState<AllStats>(() => loadStats());
   const [remoteAchievements, setRemoteAchievements] = useState<RemoteAchievement[]>([]);

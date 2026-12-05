@@ -20,7 +20,11 @@ function emptyStats(): AllStats {
 }
 
 const zero = computeAchievementProgress(emptyStats());
-assert.strictEqual(zero.every((a) => a.progress === 0 && !a.unlocked), true, 'Fresh stats should have 0% on all achievements');
+assert.strictEqual(
+  zero.every((a) => a.progress === 0 && !a.unlocked),
+  true,
+  'Fresh stats should have 0% on all achievements',
+);
 
 const active = emptyStats();
 active.tic.played = 3;
@@ -38,4 +42,8 @@ assert.strictEqual(progress.streak_5.progress, 60, 'streak_5 should be 60% at be
 assert.strictEqual(progress.hard_win.unlocked, true, 'hard_win should unlock on hard bot win');
 assert.strictEqual(progress.reaction_fast.unlocked, true, 'reaction_fast should unlock under 250ms');
 
-assert.strictEqual(base64UrlEncode(new Uint8Array([0xfb, 0xff, 0xbf])), '-_-_', 'base64UrlEncode should use URL-safe chars without padding');
+assert.strictEqual(
+  base64UrlEncode(new Uint8Array([0xfb, 0xff, 0xbf])),
+  '-_-_',
+  'base64UrlEncode should use URL-safe chars without padding',
+);

@@ -22,22 +22,9 @@ export interface PortalSession {
 
 export interface AchievementDefinition {
   code: string;
-  titleKey:
-    | 'achFirstWin'
-    | 'achWin10'
-    | 'achStreak3'
-    | 'achStreak5'
-    | 'achHardWin'
-    | 'achAllGames'
-    | 'achReactionFast';
+  titleKey: 'achFirstWin' | 'achWin10' | 'achStreak3' | 'achStreak5' | 'achHardWin' | 'achAllGames' | 'achReactionFast';
   descKey:
-    | 'achFirstWinDesc'
-    | 'achWin10Desc'
-    | 'achStreak3Desc'
-    | 'achStreak5Desc'
-    | 'achHardWinDesc'
-    | 'achAllGamesDesc'
-    | 'achReactionFastDesc';
+    'achFirstWinDesc' | 'achWin10Desc' | 'achStreak3Desc' | 'achStreak5Desc' | 'achHardWinDesc' | 'achAllGamesDesc' | 'achReactionFastDesc';
 }
 
 export const ACHIEVEMENTS: readonly AchievementDefinition[] = [
@@ -91,8 +78,7 @@ export function base64UrlEncode(bytes: Uint8Array): string {
 
 function getEnv(key: 'VITE_PORTAL_URL' | 'VITE_PORTAL_CLIENT_ID'): string {
   // Static property access is required so Vite replaces import.meta.env.VITE_* at build/dev time.
-  const value =
-    key === 'VITE_PORTAL_URL' ? import.meta.env?.VITE_PORTAL_URL : import.meta.env?.VITE_PORTAL_CLIENT_ID;
+  const value = key === 'VITE_PORTAL_URL' ? import.meta.env?.VITE_PORTAL_URL : import.meta.env?.VITE_PORTAL_CLIENT_ID;
   return (value ?? '').trim();
 }
 
@@ -196,10 +182,7 @@ export async function startPortalLogin(): Promise<void> {
   const state = randomUrlSafe(24);
   const redirectUri = getRedirectUri();
 
-  localStorage.setItem(
-    STORAGE_PKCE_KEY,
-    JSON.stringify({ codeVerifier, state, redirectUri }),
-  );
+  localStorage.setItem(STORAGE_PKCE_KEY, JSON.stringify({ codeVerifier, state, redirectUri }));
 
   const params = new URLSearchParams({
     response_type: 'code',

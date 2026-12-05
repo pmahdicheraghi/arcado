@@ -127,10 +127,7 @@ export function ReactApp(): ReactElement {
   const portalPlayerName = normalizePlayerName(getPortalDisplayName(portalSession?.profile));
   const activePlayerNames: PlayerNames = {
     X: portalPlayerName || translate(language, 'player1'),
-    O:
-      gameSetup.mode === 'bot'
-        ? translate(language, `${gameSetup.difficulty}Bot`)
-        : translate(language, 'player2'),
+    O: gameSetup.mode === 'bot' ? translate(language, `${gameSetup.difficulty}Bot`) : translate(language, 'player2'),
   };
 
   const navigate = (nextView: View) => {
