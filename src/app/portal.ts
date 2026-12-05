@@ -5,6 +5,7 @@ const STORAGE_SESSION_KEY = 'arcado-portal-session';
 const STORAGE_PKCE_KEY = 'arcado-portal-pkce';
 const STORAGE_CLIENT_ID_KEY = 'arcado-portal-client-id';
 const STORAGE_SYNCED_ACH_KEY = 'arcado-portal-synced-achievements';
+const STORAGE_STATS_KEY = 'side-quest-stats';
 
 export interface PortalProfile {
   sub: string;
@@ -375,6 +376,7 @@ export async function logoutPortal(): Promise<void> {
   savePortalSession(null);
   try {
     localStorage.removeItem(STORAGE_SYNCED_ACH_KEY);
+    localStorage.removeItem(STORAGE_STATS_KEY);
   } catch {
     // Ignore
   }
