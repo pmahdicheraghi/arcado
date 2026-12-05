@@ -17,6 +17,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    environment: production
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -24,7 +25,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
 
       - name: Install dependencies
@@ -37,6 +38,9 @@ jobs:
           npm test
 
       - name: Build production artifact
+        env:
+          VITE_PORTAL_URL: https://portal.app.mcheraghi.ir
+          VITE_PORTAL_CLIENT_ID: ${{ secrets.VITE_PORTAL_CLIENT_ID }}
         run: npm run build
 
       - name: Upload Pages artifact
