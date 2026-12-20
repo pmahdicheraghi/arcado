@@ -45,6 +45,65 @@ Deployments are automated through GitHub Pages:
 2. Under the **Code and automation** section on the sidebar, click **Pages**.
 3. Under **Build and deployment**, set **Source** to **GitHub Actions**.
 
+## Android APK (Capacitor)
+
+Arcado ships a standalone offline Android APK via Capacitor (`ir.arcado.game`) alongside the existing `android-twa/` project. The APK bundles `dist/` locally, locks to portrait orientation, uses Arcado's launcher icons, splash screen, and `#121A18` dark theme colors, and maps the Android back button to WebView history in `android/app/src/main/java/ir/arcado/game/MainActivity.java`.
+
+`android/app/build.gradle` automatically derives `versionName` and `versionCode` from `package.json` (`major * 10000 + minor * 100 + patch`, e.g. `4.0.4` → `40004`).
+
+### One-click release (GitHub Actions)
+
+`.github/workflows/android-release.yml` runs quality checks, builds the web app, syncs Capacitor, signs the release APK, verifies the signature with `apksigner`, uploads the APK artifact, and publishes a GitHub Release automatically:
+
+- **Push a version tag** matching `v*` (for example `v4.0.5`), or
+- Open **Actions → Android Release → Run workflow** for a one-click release (with **Publish a GitHub Release** checked by default).
+
+#### One-time GitHub secret setup
+
+Add these secrets under **Settings → Secrets and variables → Actions** (or in the `production` environment):
+
+| Secret                      | Required | Notes                                            |
+| --------------------------- | -------- | ------------------------------------------------ |
+| `ANDROID_KEYSTORE_BASE64`   | Yes      | Base64-encoded contents of `android.keystore`    |
+| `ANDROID_KEYSTORE_PASSWORD` | Yes      | Keystore store password                          |
+| `ANDROID_KEY_ALIAS`         | No       | Defaults to `android`                            |
+| `ANDROID_KEY_PASSWORD`      | No       | Defaults to `ANDROID_KEYSTORE_PASSWORD`          |
+| `VITE_PORTAL_CLIENT_ID`     | No       | Same Portal OAuth client ID used by `deploy.yml` |
+
+Encode your keystore to Base64:
+
+```powershell
+# PowerShell (copies to clipboard)
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("android-twa\android.keystore")) | Set-Clipboard
+```
+
+```bash
+# macOS / Linux
+base64 < android-twa/android.keystore | tr -d '\n'
+```
+
+### One-command local release
+
+Requires Java 21 (or 17+), the Android SDK (API 36), and an untracked `android/local.properties` pointing to your SDK:
+
+```properties
+sdk.dir=C\:\\Users\\<you>\\.bubblewrap\\android_sdk
+```
+
+Run a full web build, Capacitor sync, and signed release APK build:
+
+```bash
+npm run cap:release
+```
+
+The script reads `android-twa/android.keystore` by default, prompts for the password with hidden input (or reads `RELEASE_STORE_PASSWORD`, `RELEASE_STORE_FILE`, `RELEASE_KEY_ALIAS`, and `RELEASE_KEY_PASSWORD` from the environment), verifies the signed APK exists, and copies it to:
+
+```text
+android/app/build/outputs/apk/release/arcado-v<version>.apk
+```
+
+For quick development sync without building a release APK, run `npm run cap:sync`. Always distribute the signed `arcado-v<version>.apk` rather than `app-debug.apk` to avoid Google Play Protect blocks on debug keys.
+
 The menu currently includes:
 
 - **Continuous Tic Tac Toe** — keep three marks each; every fourth move relocates the oldest mark.
@@ -96,8 +155,10 @@ public/
   icon.svg              application icon
   manifest.webmanifest  install metadata
   sw.js                 production offline cache
-.github/workflows/      GitHub Pages deployment workflow
-scripts/                standalone test and logic checks
+.github/workflows/      GitHub Pages deployment and Android release workflows
+android/                Capacitor Android native project (icons, splash, back button, signing)
+capacitor.config.ts     Capacitor app ID, splash screen, and WebView settings
+scripts/                standalone test, logic checks, and Android release script
 ```
 
 Each game is a self-contained React component with local state and effects for timers, bot turns, haptics, and motion. The app switches screens through typed React view state in `src/app/react-app.tsx`.
