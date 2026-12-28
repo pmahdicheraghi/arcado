@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { iconPaths } from '../app/icons';
 import { useI18n } from '../app/i18n';
-import { resolvePortalUrl, type AchievementDefinition, type PortalSession, type PortalStatus } from '../app/portal';
+import { getPortalDisplayName, resolvePortalUrl, type AchievementDefinition, type PortalSession, type PortalStatus } from '../app/portal';
 import { triggerHaptic } from '../app/settings';
 import { Player } from '../app/types';
 import { CelebrationBurst } from './CelebrationBurst';
@@ -212,6 +212,13 @@ export function PortalStatusBadge({
   onClick?: () => void;
 }) {
   const { t } = useI18n();
+  const [avatarFailed, setAvatarFailed] = useState(false);
+  const avatarUrl = resolvePortalUrl(session?.profile.avatarUrl);
+
+  useEffect(() => {
+    setAvatarFailed(false);
+  }, [avatarUrl]);
+
   const variant = !session
     ? 'is-disconnected'
     : status.sync === 'needs_reconnect'
@@ -227,19 +234,44 @@ export function PortalStatusBadge({
         ? 'portalOfflineBadge'
         : 'portalConnectedBadge';
   const label = t(labelKey);
+  const showAvatar = Boolean(session && avatarUrl && !avatarFailed);
+  const displayName = getPortalDisplayName(session?.profile);
 
-  const content = <Icon name="user" />;
+  const content = showAvatar ? (
+    <img
+      className="portal-status-avatar"
+      src={avatarUrl}
+      alt={displayName || label}
+      width={38}
+      height={38}
+      onError={() => setAvatarFailed(true)}
+    />
+  ) : (
+    <Icon name="user" />
+  );
 
   if (onClick) {
     return (
-      <button type="button" className={`icon-btn portal-status-btn ${variant}`} onClick={onClick} aria-label={label} title={label}>
+      <button
+        type="button"
+        className={`icon-btn portal-status-btn ${variant} ${showAvatar ? 'has-avatar' : ''}`}
+        onClick={onClick}
+        aria-label={label}
+        title={label}
+      >
         {content}
       </button>
     );
   }
 
   return (
-    <span className={`icon-btn portal-status-btn ${variant}`} role="status" aria-live="polite" aria-label={label} title={label}>
+    <span
+      className={`icon-btn portal-status-btn ${variant} ${showAvatar ? 'has-avatar' : ''}`}
+      role="status"
+      aria-live="polite"
+      aria-label={label}
+      title={label}
+    >
       {content}
     </span>
   );

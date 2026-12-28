@@ -196,19 +196,6 @@ html[dir='rtl'] .language-select .icon {
   font-size: var(--text-caption);
   letter-spacing: 0.06em;
 }
-.settings-back {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 34px;
-}
-.settings-back .icon {
-  width: 16px;
-  transform: rotate(180deg);
-}
-html[dir='rtl'] .settings-back .icon-arrow {
-  transform: none;
-}
 .settings-portal-row {
   align-items: flex-start;
   flex-wrap: wrap;

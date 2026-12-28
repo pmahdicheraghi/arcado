@@ -30,6 +30,7 @@ import {
   initPortalSyncLifecycle,
   loadPortalSession,
   setOnPortalSessionExpired,
+  setOnPortalSessionUpdated,
   subscribeAchievementUnlocked,
   subscribePortalStatus,
   syncAllToPortal,
@@ -74,6 +75,9 @@ export function ReactApp(): ReactElement {
     setOnPortalSessionExpired(() => {
       setPortalSession(null);
     });
+    setOnPortalSessionUpdated((session) => {
+      setPortalSession(session);
+    });
     void checkPortalReachability();
     void handlePortalCallbackIfPresent()
       .then(({ session, error }) => {
@@ -90,6 +94,7 @@ export function ReactApp(): ReactElement {
       unsubscribeStatus();
       unsubscribeAchievements();
       setOnPortalSessionExpired(null);
+      setOnPortalSessionUpdated(null);
     };
   }, []);
 
@@ -223,24 +228,8 @@ export function ReactApp(): ReactElement {
           onNavigate={navigate}
         />
       )}
-      {view === 'settings' && (
-        <SettingsPage
-          settings={settings}
-          portalSession={portalSession}
-          portalStatus={portalStatus}
-          onOpenPortal={() => setPortalDialogOpen(true)}
-          onChange={updateSetting}
-          onBack={returnToMenu}
-        />
-      )}
-      {view === 'stats' && (
-        <StatsPage
-          portalSession={portalSession}
-          portalStatus={portalStatus}
-          onOpenPortal={() => setPortalDialogOpen(true)}
-          onBack={returnToMenu}
-        />
-      )}
+      {view === 'settings' && <SettingsPage settings={settings} onChange={updateSetting} onBack={returnToMenu} />}
+      {view === 'stats' && <StatsPage portalSession={portalSession} portalStatus={portalStatus} onBack={returnToMenu} />}
       {view === 'tic' && <TicTacToePage setup={gameSetup} playerNames={activePlayerNames} onExit={returnToMenu} />}
       {view === 'memory' && <MemoryMatchPage setup={gameSetup} playerNames={activePlayerNames} onExit={returnToMenu} />}
       {view === 'reaction' && <ReactionDuelPage setup={gameSetup} playerNames={activePlayerNames} onExit={returnToMenu} />}

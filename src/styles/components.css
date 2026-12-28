@@ -325,7 +325,7 @@ html[dir='rtl'] .setup-dialog h2 {
   line-height: 1.55;
 }
 .stats-page-content {
-  margin-top: 30px;
+  margin-top: 18px;
 }
 .stats-empty-state {
   display: grid;
@@ -712,11 +712,11 @@ html[dir='rtl'] .setup-dialog h2 {
   font-size: var(--text-caption);
   line-height: 1.4;
 }
-.stats-intro-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+.stats-sync-line {
+  margin: 10px 2px 0;
+  color: var(--muted);
+  font-size: var(--text-caption);
+  line-height: 1.4;
 }
 .stats-reconnect-btn {
   margin-top: 12px;
@@ -725,7 +725,7 @@ html[dir='rtl'] .setup-dialog h2 {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   gap: 6px;
-  margin-top: 22px;
+  margin-top: 18px;
   padding: 4px;
   border: var(--border-thin) solid var(--line);
   border-radius: var(--radius-md);
@@ -829,16 +829,19 @@ html[dir='rtl'] .setup-dialog h2 {
 }
 .stats-lb-rank {
   display: inline-grid;
+  flex: 0 0 auto;
   place-items: center;
   min-width: 30px;
   height: 30px;
-  padding: 0 6px;
+  padding: 0 7px;
   border-radius: var(--radius-sm);
   background: var(--panel-2);
   color: var(--muted);
   font-family: var(--font-mono);
   font-size: var(--text-detail);
   font-weight: 700;
+  white-space: nowrap;
+  direction: ltr;
 }
 .stats-lb-rank.is-me,
 .stats-lb-rank.is-top-1 {
@@ -864,7 +867,8 @@ html[dir='rtl'] .setup-dialog h2 {
   font-size: var(--text-detail);
 }
 .stats-lb-you-badge {
-  padding: 2px 6px;
+  padding: 2px 7px;
+  border: var(--border-thin) solid var(--acid-border);
   border-radius: var(--radius-pill);
   background: var(--acid-tint);
   color: var(--acid);

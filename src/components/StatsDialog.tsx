@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactElement } from 'react';
 import { useI18n } from '../app/i18n';
-import { Icon, PortalAvatar, PortalStatusBadge } from './react-layout';
+import { Icon, PortalAvatar } from './react-layout';
 import { loadStats, type AllStats } from '../app/stats';
 import {
   ACHIEVEMENTS,
@@ -34,12 +34,10 @@ function formatLeaderboardScore(score: number, format: LeaderboardScoreFormat, f
 export function StatsPage({
   portalSession,
   portalStatus,
-  onOpenPortal,
   onBack,
 }: {
   portalSession: PortalSession | null;
   portalStatus: PortalStatus;
-  onOpenPortal: () => void;
   onBack: () => void;
 }): ReactElement {
   const { language, t } = useI18n();
@@ -53,7 +51,7 @@ export function StatsPage({
 
   const numberFormatter = new Intl.NumberFormat(language === 'fa' ? 'fa-IR' : 'en');
 
-  useEffect(() => animateIn('.stats-page-intro > *, .stats-tabs, .stats-panel'), [tab]);
+  useEffect(() => animateIn('.stats-tabs, .stats-panel'), [tab]);
 
   useEffect(() => subscribeStatsUpdated(setStats), []);
 
@@ -93,6 +91,11 @@ export function StatsPage({
   const selectedDef = LEADERBOARD_DEFINITIONS.find((d) => d.code === selectedBoard) ?? LEADERBOARD_DEFINITIONS[0];
   const scoreFormat = boardData?.board?.score_format ?? selectedDef.scoreFormat;
   const portalName = getPortalDisplayName(portalSession?.profile);
+
+  const viewerVisibleInEntries = Boolean(
+    boardData?.me && boardData.entries.some((entry) => entry.is_viewer || (entry.user_id && entry.user_id === boardData.me?.user_id)),
+  );
+  const showSeparateMeCard = Boolean(boardData?.me && !viewerVisibleInEntries);
 
   const syncMessage = (() => {
     if (!portalSession) return t('portalLocalOnly');
@@ -138,41 +141,10 @@ export function StatsPage({
         </button>
         <span className="topbar-title">{t('statsTitle')}</span>
         <span className="topbar-spacer" aria-hidden="true" />
-        <PortalStatusBadge
-          session={portalSession}
-          status={portalStatus}
-          onClick={() => {
-            playTapSound();
-            onOpenPortal();
-          }}
-        />
-        <button type="button" className="icon-btn" onClick={handleRefresh} aria-label={t('refresh')}>
+        <button type="button" className="icon-btn" onClick={handleRefresh} aria-label={t('refresh')} title={t('refresh')}>
           <Icon name="refresh" />
         </button>
       </header>
-
-      <section className="stats-page-intro">
-        <div className="eyebrow align-left">
-          <Icon name="trophy" /> {t('statsTitle')}
-        </div>
-        <div className="stats-intro-head">
-          <h1>{tab === 'leaderboard' ? t('tabLeaderboard') : t('tabAchievements')}</h1>
-          {portalSession && <PortalAvatar src={portalSession.profile.avatarUrl} name={portalName || portalSession.profile.sub} size={42} />}
-        </div>
-        <p>{syncMessage}</p>
-        {portalSession && portalStatus.sync === 'needs_reconnect' && (
-          <button
-            type="button"
-            className="settings-portal-btn stats-reconnect-btn"
-            onClick={() => {
-              playTapSound();
-              void startPortalLogin();
-            }}
-          >
-            {t('portalReconnect')}
-          </button>
-        )}
-      </section>
 
       <div className="stats-tabs" role="tablist" aria-label={t('statsTitle')}>
         {(['leaderboard', 'achievements'] as const).map((key) => (
@@ -191,6 +163,21 @@ export function StatsPage({
           </button>
         ))}
       </div>
+
+      <p className="stats-sync-line">{syncMessage}</p>
+
+      {portalSession && portalStatus.sync === 'needs_reconnect' && (
+        <button
+          type="button"
+          className="settings-portal-btn stats-reconnect-btn"
+          onClick={() => {
+            playTapSound();
+            void startPortalLogin();
+          }}
+        >
+          {t('portalReconnect')}
+        </button>
+      )}
 
       <section className="stats-page-content">
         {tab === 'leaderboard' && (
@@ -216,8 +203,8 @@ export function StatsPage({
               {t(selectedDef.descKey)} · {t('leaderboardBotOnlyNote')}
             </p>
 
-            {boardData?.me && (
-              <div className="stats-lb-me-card">
+            {showSeparateMeCard && boardData?.me && (
+              <div className="stats-lb-row is-viewer stats-lb-me-card">
                 <span className="stats-lb-rank is-me">#{numberFormatter.format(boardData.me.rank)}</span>
                 <PortalAvatar src={boardData.me.avatar_url} name={boardData.me.display_name} size={32} />
                 <div className="stats-lb-me-copy">
@@ -266,7 +253,7 @@ export function StatsPage({
                       <span className={`stats-lb-rank ${entry.rank <= 3 ? `is-top-${entry.rank}` : ''}`}>
                         {numberFormatter.format(entry.rank)}
                       </span>
-                      <PortalAvatar src={entry.avatar_url} name={entry.display_name} size={30} />
+                      <PortalAvatar src={entry.avatar_url} name={entry.display_name} size={32} />
                       <div className="stats-lb-player">
                         <strong>{entry.display_name}</strong>
                         {entry.is_viewer && <span className="stats-lb-you-badge">{t('leaderboardYou')}</span>}
@@ -343,19 +330,6 @@ export function StatsPage({
             </div>
           </div>
         )}
-
-        <div className="stats-actions">
-          <button
-            type="button"
-            className="primary-btn"
-            onClick={() => {
-              playTapSound();
-              onBack();
-            }}
-          >
-            {t('backToMenuAction')}
-          </button>
-        </div>
       </section>
     </main>
   );

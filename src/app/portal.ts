@@ -253,7 +253,10 @@ export function loadPortalSession(): PortalSession | null {
       accessToken: parsed.accessToken,
       refreshToken: typeof parsed.refreshToken === 'string' ? parsed.refreshToken : undefined,
       expiresAt: typeof parsed.expiresAt === 'number' ? parsed.expiresAt : 0,
-      profile: parsed.profile,
+      profile: {
+        ...parsed.profile,
+        avatarUrl: resolvePortalUrl(parsed.profile.avatarUrl),
+      },
     };
   } catch {
     return null;
@@ -287,6 +290,7 @@ const statusListeners = new Set<StatusListener>();
 const statsUpdatedListeners = new Set<StatsUpdatedListener>();
 const achievementUnlockedListeners = new Set<AchievementUnlockedListener>();
 let sessionExpiredHandler: (() => void) | null = null;
+let sessionUpdatedHandler: ((session: PortalSession) => void) | null = null;
 let listenersBound = false;
 
 let currentStatus: PortalStatus = {
@@ -337,6 +341,10 @@ export function subscribeAchievementUnlocked(listener: AchievementUnlockedListen
 
 export function setOnPortalSessionExpired(handler: (() => void) | null): void {
   sessionExpiredHandler = handler;
+}
+
+export function setOnPortalSessionUpdated(handler: ((session: PortalSession) => void) | null): void {
+  sessionUpdatedHandler = handler;
 }
 
 async function fetchWithTimeout(input: string, init?: RequestInit, timeoutMs = REACHABILITY_TIMEOUT_MS): Promise<Response> {
@@ -748,6 +756,34 @@ export async function logoutPortal(): Promise<void> {
   }
 }
 
+export async function refreshPortalProfile(): Promise<PortalSession | null> {
+  const res = await portalFetch('/oauth/userinfo');
+  if (!res?.ok) return null;
+  try {
+    const data = (await res.json()) as UserInfoResponse;
+    const current = loadPortalSession();
+    if (!current) return null;
+    const nextProfile: PortalProfile = {
+      sub: data.sub || current.profile.sub,
+      username: data.preferred_username || data.username || current.profile.username,
+      displayName: data.display_name || data.name || data.preferred_username || data.username || current.profile.displayName,
+      avatarUrl: resolvePortalUrl(data.avatar_url || data.picture),
+    };
+    const unchanged =
+      nextProfile.sub === current.profile.sub &&
+      nextProfile.username === current.profile.username &&
+      nextProfile.displayName === current.profile.displayName &&
+      nextProfile.avatarUrl === current.profile.avatarUrl;
+    if (unchanged) return current;
+    const next: PortalSession = { ...current, profile: nextProfile };
+    savePortalSession(next);
+    sessionUpdatedHandler?.(next);
+    return next;
+  } catch {
+    return null;
+  }
+}
+
 // --- Sync Helpers ---
 
 function loadNumberMap(key: string): Record<string, number> {
@@ -945,6 +981,7 @@ export function syncAllToPortal(stats?: AllStats): Promise<void> {
 
   activeSyncPromise = (async () => {
     updateStatus({ sync: 'syncing', lastError: null });
+    void refreshPortalProfile();
     const saveOk = await syncCloudSave(stats);
     const latestStats = loadStats();
     const achOk = await syncAchievementsToPortal(latestStats);
