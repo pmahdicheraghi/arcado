@@ -251,6 +251,51 @@ html[dir='rtl'] .setup-dialog h2 {
   margin-right: 0;
   margin-left: 44px;
 }
+.portal-dialog-profile {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+  margin-inline-end: 40px;
+}
+.portal-dialog-profile-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.portal-dialog-profile-copy h2 {
+  margin: 0 !important;
+  font-size: 22px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.portal-dialog-profile-copy span {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-caption);
+  direction: ltr;
+  text-align: start;
+}
+.portal-dialog-status {
+  margin-top: 14px;
+  color: var(--acid);
+  font-size: var(--text-detail);
+  line-height: 1.45;
+}
+.portal-dialog-status.is-warn {
+  color: var(--orange);
+}
+.portal-dialog-client {
+  margin-top: 16px;
+}
+.portal-dialog-error {
+  display: block;
+  margin-top: 10px;
+}
+.portal-dialog-actions {
+  margin-top: 22px;
+}
 
 /* Stats Page */
 .stats-screen {
@@ -678,7 +723,7 @@ html[dir='rtl'] .setup-dialog h2 {
 }
 .stats-tabs {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 6px;
   margin-top: 22px;
   padding: 4px;
@@ -840,4 +885,151 @@ html[dir='rtl'] .setup-dialog h2 {
   gap: 12px;
   color: var(--muted);
   font-size: var(--text-caption);
+}
+
+/* Achievement Unlock Toast */
+.achievement-toast {
+  position: fixed;
+  z-index: 120;
+  top: max(14px, env(safe-area-inset-top));
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: min(360px, calc(100vw - 24px));
+  padding: 12px 14px 15px;
+  overflow: hidden;
+  border: var(--border-thin) solid var(--acid);
+  border-radius: var(--radius-md);
+  background: var(--panel);
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.45),
+    0 0 0 1px var(--acid-tint);
+  cursor: pointer;
+  transform: translateX(-50%);
+  animation: achievement-toast-in 480ms cubic-bezier(0.2, 1.15, 0.35, 1) both;
+}
+.achievement-toast.is-closing {
+  animation: achievement-toast-out 240ms var(--ease-standard) forwards;
+}
+.achievement-toast-shine {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(110deg, transparent 25%, var(--acid-tint) 50%, transparent 75%);
+  transform: translateX(-100%);
+  animation: achievement-toast-shine 1.1s 180ms ease-out both;
+}
+.achievement-toast-badge {
+  position: relative;
+  display: grid;
+  flex: 0 0 42px;
+  width: 42px;
+  height: 42px;
+  place-items: center;
+  border-radius: var(--radius-round);
+  background: var(--acid);
+  color: var(--ink-on-acid);
+  box-shadow: 0 0 18px var(--acid-border);
+  animation: achievement-badge-pop 560ms 120ms cubic-bezier(0.2, 1.4, 0.35, 1) both;
+}
+.achievement-toast-badge .icon {
+  width: 21px;
+  height: 21px;
+}
+.achievement-toast-copy {
+  position: relative;
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.achievement-toast-copy small {
+  color: var(--acid);
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+.achievement-toast-spark {
+  display: inline-block;
+  animation: achievement-spark-spin 1.2s ease-in-out infinite alternate;
+}
+.achievement-toast-copy strong {
+  color: var(--ink);
+  font-size: var(--text-body-sm);
+  font-weight: 700;
+  line-height: 1.25;
+}
+.achievement-toast-desc {
+  color: var(--muted);
+  font-size: var(--text-caption);
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.achievement-toast-bar {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: 3px;
+  background: var(--acid);
+  transform-origin: left center;
+  animation: achievement-toast-progress 3.5s linear forwards;
+}
+html[dir='rtl'] .achievement-toast-bar {
+  transform-origin: right center;
+}
+@keyframes achievement-toast-in {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -28px) scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+@keyframes achievement-toast-out {
+  from {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate(-50%, -20px) scale(0.95);
+  }
+}
+@keyframes achievement-badge-pop {
+  0% {
+    transform: scale(0.4) rotate(-18deg);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
+}
+@keyframes achievement-toast-shine {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+@keyframes achievement-spark-spin {
+  from {
+    transform: rotate(-12deg) scale(0.9);
+  }
+  to {
+    transform: rotate(18deg) scale(1.15);
+  }
+}
+@keyframes achievement-toast-progress {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
 }

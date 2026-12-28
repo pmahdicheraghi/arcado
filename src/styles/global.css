@@ -155,24 +155,28 @@ p {
   letter-spacing: 0.09em;
   color: var(--muted);
 }
-.online-dot {
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  background: var(--acid);
-  border-radius: var(--radius-round);
+.portal-status-btn {
+  position: relative;
 }
-.connection-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  white-space: nowrap;
+span.portal-status-btn {
+  cursor: default;
 }
-.connection-status.is-offline .online-dot {
-  background: var(--orange);
+span.portal-status-btn:hover {
+  background: var(--surface-faint);
 }
-.connection-status.is-degraded .online-dot {
-  background: var(--muted);
+.portal-status-btn.is-online,
+span.portal-status-btn.is-online:hover {
+  color: var(--acid);
+}
+.portal-status-btn.is-offline,
+.portal-status-btn.is-warn,
+span.portal-status-btn.is-offline:hover,
+span.portal-status-btn.is-warn:hover {
+  color: var(--orange);
+}
+.portal-status-btn.is-disconnected,
+span.portal-status-btn.is-disconnected:hover {
+  color: var(--muted);
 }
 .portal-avatar {
   display: inline-grid;

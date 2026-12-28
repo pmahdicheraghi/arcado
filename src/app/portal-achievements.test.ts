@@ -3,6 +3,7 @@ import {
   base64UrlEncode,
   computeAchievementProgress,
   computeLeaderboardScores,
+  getNewlyUnlockedAchievements,
   resolvePortalUrl,
   shouldSubmitLeaderboardScore,
 } from './portal.ts';
@@ -91,6 +92,16 @@ assert.strictEqual(merged.reaction.bestReactionMs, 215);
 assert.strictEqual(resolvePortalUrl('/media/abc'), 'https://portal.app.mcheraghi.ir/media/abc');
 assert.strictEqual(resolvePortalUrl('https://cdn.example.com/a.png'), 'https://cdn.example.com/a.png');
 assert.strictEqual(resolvePortalUrl(''), undefined);
+
+// Newly unlocked achievement transition detection
+const newlyUnlocked = getNewlyUnlockedAchievements(emptyStats(), active).map((a) => a.code);
+assert.deepStrictEqual(newlyUnlocked, ['first_win', 'streak_3', 'hard_win', 'reaction_fast']);
+assert.deepStrictEqual(getNewlyUnlockedAchievements(active, active), [], 'Already unlocked achievements must not re-fire');
+assert.deepStrictEqual(
+  getNewlyUnlockedAchievements(emptyStats(), active, new Set(['first_win', 'hard_win'])).map((a) => a.code),
+  ['streak_3', 'reaction_fast'],
+  'Previously synced remote achievements must not re-fire',
+);
 
 assert.strictEqual(
   base64UrlEncode(new Uint8Array([0xfb, 0xff, 0xbf])),

@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactElement } from 'react';
 import { useI18n } from '../app/i18n';
-import { ConnectionStatus, Icon, PortalAvatar } from './react-layout';
-import { GAME_KEYS, loadStats, resetAllStats, type AllStats, type GameKey } from '../app/stats';
+import { Icon, PortalAvatar, PortalStatusBadge } from './react-layout';
+import { loadStats, type AllStats } from '../app/stats';
 import {
   ACHIEVEMENTS,
   computeAchievementProgress,
@@ -21,51 +21,8 @@ import {
 } from '../app/portal';
 import { playTapSound } from '../app/sfx';
 import { animateIn } from '../app/animation';
-import type { GameDifficulty } from '../app/types';
 
-type StatsTab = 'leaderboard' | 'achievements' | 'stats';
-const DIFFICULTIES: readonly GameDifficulty[] = ['easy', 'normal', 'hard'];
-
-function gameTitle(key: GameKey, t: ReturnType<typeof useI18n>['t']): string {
-  switch (key) {
-    case 'tic':
-      return t('ticTacToe');
-    case 'memory':
-      return t('memoryMatch');
-    case 'reaction':
-      return t('reactionDuel');
-    case 'connect':
-      return t('connectFour');
-    case 'dots':
-      return t('dotsBoxes');
-    case 'othello':
-      return t('othello');
-    case 'nim':
-      return t('nim');
-    case 'tug':
-      return t('tugOfWar');
-    case 'colorwar':
-      return t('colorwar');
-    case 'quoridor':
-      return t('quoridor');
-  }
-}
-
-function gameIcon(key: GameKey): string {
-  switch (key) {
-    case 'connect':
-    case 'dots':
-    case 'othello':
-    case 'quoridor':
-      return 'grid';
-    case 'nim':
-      return 'flame';
-    case 'tug':
-      return 'zap';
-    default:
-      return 'spark';
-  }
-}
+type StatsTab = 'leaderboard' | 'achievements';
 
 function formatLeaderboardScore(score: number, format: LeaderboardScoreFormat, formatter: Intl.NumberFormat, msUnit: string): string {
   if (format === 'time_ms') {
@@ -77,16 +34,17 @@ function formatLeaderboardScore(score: number, format: LeaderboardScoreFormat, f
 export function StatsPage({
   portalSession,
   portalStatus,
+  onOpenPortal,
   onBack,
 }: {
   portalSession: PortalSession | null;
   portalStatus: PortalStatus;
+  onOpenPortal: () => void;
   onBack: () => void;
 }): ReactElement {
   const { language, t } = useI18n();
   const [tab, setTab] = useState<StatsTab>('leaderboard');
   const [stats, setStats] = useState<AllStats>(() => loadStats());
-  const [confirmReset, setConfirmReset] = useState(false);
   const [remoteAchievements, setRemoteAchievements] = useState<RemoteAchievement[]>([]);
   const [selectedBoard, setSelectedBoard] = useState<LeaderboardCode>('total_wins');
   const [boardPage, setBoardPage] = useState(1);
@@ -132,11 +90,6 @@ export function StatsPage({
   });
   const unlockedCount = mergedAchievements.filter((a) => a.unlocked).length;
 
-  const totalPlayed = GAME_KEYS.reduce((acc, k) => acc + stats[k].played, 0);
-  const totalWins = GAME_KEYS.reduce((acc, k) => acc + stats[k].wins, 0);
-  const overallWinRate = totalPlayed > 0 ? Math.round((totalWins / totalPlayed) * 100) : 0;
-  const bestOverallStreak = Math.max(0, ...GAME_KEYS.map((k) => stats[k].bestStreak));
-
   const selectedDef = LEADERBOARD_DEFINITIONS.find((d) => d.code === selectedBoard) ?? LEADERBOARD_DEFINITIONS[0];
   const scoreFormat = boardData?.board?.score_format ?? selectedDef.scoreFormat;
   const portalName = getPortalDisplayName(portalSession?.profile);
@@ -150,17 +103,6 @@ export function StatsPage({
     if (portalStatus.sync === 'synced') return t('portalSynced');
     return t('portalConnectedAs', { name: portalName || portalSession.profile.sub });
   })();
-
-  const handleReset = () => {
-    playTapSound();
-    if (!confirmReset) {
-      setConfirmReset(true);
-      return;
-    }
-    const fresh = resetAllStats();
-    setStats(fresh);
-    setConfirmReset(false);
-  };
 
   const handleRefresh = () => {
     playTapSound();
@@ -196,7 +138,14 @@ export function StatsPage({
         </button>
         <span className="topbar-title">{t('statsTitle')}</span>
         <span className="topbar-spacer" aria-hidden="true" />
-        <ConnectionStatus state={portalStatus.connection} />
+        <PortalStatusBadge
+          session={portalSession}
+          status={portalStatus}
+          onClick={() => {
+            playTapSound();
+            onOpenPortal();
+          }}
+        />
         <button type="button" className="icon-btn" onClick={handleRefresh} aria-label={t('refresh')}>
           <Icon name="refresh" />
         </button>
@@ -204,10 +153,10 @@ export function StatsPage({
 
       <section className="stats-page-intro">
         <div className="eyebrow align-left">
-          <Icon name="trophy" /> {t('stats')}
+          <Icon name="trophy" /> {t('statsTitle')}
         </div>
         <div className="stats-intro-head">
-          <h1>{tab === 'leaderboard' ? t('tabLeaderboard') : tab === 'achievements' ? t('tabAchievements') : t('statsTitle')}</h1>
+          <h1>{tab === 'leaderboard' ? t('tabLeaderboard') : t('tabAchievements')}</h1>
           {portalSession && <PortalAvatar src={portalSession.profile.avatarUrl} name={portalName || portalSession.profile.sub} size={42} />}
         </div>
         <p>{syncMessage}</p>
@@ -226,7 +175,7 @@ export function StatsPage({
       </section>
 
       <div className="stats-tabs" role="tablist" aria-label={t('statsTitle')}>
-        {(['leaderboard', 'achievements', 'stats'] as const).map((key) => (
+        {(['leaderboard', 'achievements'] as const).map((key) => (
           <button
             key={key}
             type="button"
@@ -238,7 +187,7 @@ export function StatsPage({
               setTab(key);
             }}
           >
-            {t(key === 'leaderboard' ? 'tabLeaderboard' : key === 'achievements' ? 'tabAchievements' : 'tabStats')}
+            {t(key === 'leaderboard' ? 'tabLeaderboard' : 'tabAchievements')}
           </button>
         ))}
       </div>
@@ -395,121 +344,7 @@ export function StatsPage({
           </div>
         )}
 
-        {tab === 'stats' && (
-          <div className="stats-panel">
-            {totalPlayed === 0 ? (
-              <div className="stats-empty-state">
-                <div className="stats-empty-icon">
-                  <Icon name="trophy" />
-                </div>
-                <p>{t('noStatsYet')}</p>
-              </div>
-            ) : (
-              <>
-                <div className="stats-overview">
-                  <div
-                    className="stats-win-ring"
-                    style={{
-                      background: `conic-gradient(var(--acid) ${overallWinRate}%, var(--surface-tint) 0)`,
-                    }}
-                  >
-                    <div>
-                      <strong>{numberFormatter.format(overallWinRate)}%</strong>
-                      <span>{t('winRate')}</span>
-                    </div>
-                  </div>
-                  <div className="stats-summary-grid">
-                    <div className="stats-summary-card">
-                      <span className="stats-summary-val stats-highlight">{numberFormatter.format(totalWins)}</span>
-                      <span className="stats-summary-label">{t('totalWins')}</span>
-                    </div>
-                    <div className="stats-summary-card">
-                      <span className="stats-summary-val">{numberFormatter.format(totalPlayed)}</span>
-                      <span className="stats-summary-label">{t('totalMatches')}</span>
-                    </div>
-                    <div className="stats-summary-card">
-                      <span className="stats-summary-val">{numberFormatter.format(bestOverallStreak)}</span>
-                      <span className="stats-summary-label">{t('bestStreak')}</span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="stats-games-list">
-                  {GAME_KEYS.filter((k) => stats[k].played > 0).map((key) => {
-                    const item = stats[key];
-                    const winRate = item.played > 0 ? Math.round((item.wins / item.played) * 100) : 0;
-                    const botWinsTotal = item.winsByDifficulty.easy + item.winsByDifficulty.normal + item.winsByDifficulty.hard;
-                    return (
-                      <div className={`stats-game-row theme-${key}`} key={key}>
-                        <div className="stats-game-header">
-                          <span className="stats-game-name">
-                            <Icon name={gameIcon(key)} />
-                            <strong>{gameTitle(key, t)}</strong>
-                          </span>
-                          <span className="stats-game-winrate">{numberFormatter.format(winRate)}%</span>
-                        </div>
-                        <div className="stats-game-progress" aria-hidden="true">
-                          <span style={{ width: `${winRate}%` }} />
-                        </div>
-                        <div className="stats-game-metrics">
-                          <div className="stats-metric">
-                            <small>{t('gamesPlayed')}</small>
-                            <b>{numberFormatter.format(item.played)}</b>
-                          </div>
-                          <div className="stats-metric">
-                            <small>{t('winsLabel')}</small>
-                            <b className="stats-wins-val">{numberFormatter.format(item.wins)}</b>
-                          </div>
-                          <div className="stats-metric">
-                            <small>{t('lossesLabel')}</small>
-                            <b>{numberFormatter.format(item.losses)}</b>
-                          </div>
-                          <div className="stats-metric">
-                            <small>{t('drawsLabel')}</small>
-                            <b>{numberFormatter.format(item.draws)}</b>
-                          </div>
-                          <div className="stats-metric">
-                            <small>{t('bestStreak')}</small>
-                            <b>{numberFormatter.format(item.bestStreak)}</b>
-                          </div>
-                          {key === 'reaction' && item.bestReactionMs && (
-                            <div className="stats-metric stats-metric-reflex">
-                              <small>{t('fastestReaction')}</small>
-                              <b>
-                                {numberFormatter.format(item.bestReactionMs)} {t('milliseconds')}
-                              </b>
-                            </div>
-                          )}
-                        </div>
-                        {botWinsTotal > 0 && (
-                          <div className="stats-difficulty-wins">
-                            <span className="stats-difficulty-label">{t('winsByDifficulty')}</span>
-                            <div>
-                              {DIFFICULTIES.map((diff) => (
-                                <span className={`stats-difficulty-chip difficulty-${diff}`} key={diff}>
-                                  <small>{t(diff)}</small>
-                                  <b>{numberFormatter.format(item.winsByDifficulty[diff])}</b>
-                                </span>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </>
-            )}
-          </div>
-        )}
-
         <div className="stats-actions">
-          {tab === 'stats' && totalPlayed > 0 && (
-            <button type="button" className={`stats-reset-btn ${confirmReset ? 'is-confirming' : ''}`} onClick={handleReset}>
-              <Icon name="trash" />
-              {t(confirmReset ? 'confirmResetStats' : 'resetStats')}
-            </button>
-          )}
           <button
             type="button"
             className="primary-btn"

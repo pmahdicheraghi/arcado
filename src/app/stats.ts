@@ -34,9 +34,9 @@ type StoredStats = Partial<AllStats> & { reversi?: GameStats };
 
 const STATS_STORAGE_KEY = 'side-quest-stats';
 
-let onStatsRecorded: ((stats: AllStats) => void) | null = null;
+let onStatsRecorded: ((stats: AllStats, prevStats: AllStats) => void) | null = null;
 
-export function setOnStatsRecorded(handler: ((stats: AllStats) => void) | null): void {
+export function setOnStatsRecorded(handler: ((stats: AllStats, prevStats: AllStats) => void) | null): void {
   onStatsRecorded = handler;
 }
 
@@ -155,6 +155,7 @@ export function recordMatchResult(
   extras?: { reactionMs?: number; difficulty?: GameDifficulty },
 ): AllStats {
   const all = loadStats();
+  const prev = { ...all };
   const current = all[game] ?? createDefaultGameStats();
   const isBotMatch = Boolean(extras?.difficulty);
 
@@ -185,7 +186,7 @@ export function recordMatchResult(
   };
 
   saveStats(all);
-  onStatsRecorded?.(all);
+  onStatsRecorded?.(all, prev);
   return all;
 }
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { applySettings, loadSettings, saveSettings, type SettingKey, type Settings } from './settings';
 import type { GameSetup, View } from './types';
 import { MusicController } from './music';
@@ -16,10 +16,11 @@ import { TugOfWarPage } from '../pages/tug-of-war/TugOfWarPage';
 import { ColorWarPage } from '../pages/color-war/ColorWarPage';
 import { QuoridorPage } from '../pages/quoridor/QuoridorPage';
 import { GameSetupDialog } from '../components/GameSetupDialog';
+import { PortalDialog } from '../components/PortalDialog';
 import { StatsPage } from '../components/StatsDialog';
 import { translate, useI18n, type Language } from './i18n';
 import { animateIn } from './animation';
-import { ConnectionStatus, Icon } from '../components/react-layout';
+import { AchievementUnlockToast, Icon, PortalStatusBadge } from '../components/react-layout';
 import { normalizePlayerName, type PlayerNames } from './player-names';
 import {
   checkPortalReachability,
@@ -29,8 +30,10 @@ import {
   initPortalSyncLifecycle,
   loadPortalSession,
   setOnPortalSessionExpired,
+  subscribeAchievementUnlocked,
   subscribePortalStatus,
   syncAllToPortal,
+  type AchievementDefinition,
   type PortalSession,
   type PortalStatus,
 } from './portal';
@@ -47,14 +50,27 @@ export function ReactApp(): ReactElement {
   const [portalSession, setPortalSession] = useState<PortalSession | null>(() => loadPortalSession());
   const [portalStatus, setPortalStatus] = useState<PortalStatus>(() => getPortalStatus());
   const [portalError, setPortalError] = useState<string | null>(null);
+  const [portalDialogOpen, setPortalDialogOpen] = useState(false);
+  const [achievementQueue, setAchievementQueue] = useState<AchievementDefinition[]>([]);
   const musicRef = useRef<MusicController | null>(null);
+
+  const dismissCurrentAchievement = useCallback(() => {
+    setAchievementQueue((queue) => queue.slice(1));
+  }, []);
 
   if (!musicRef.current) musicRef.current = new MusicController(settings.music);
 
   useEffect(() => {
     initEitaaSdk();
     initPortalSyncLifecycle();
-    const unsubscribe = subscribePortalStatus(setPortalStatus);
+    const unsubscribeStatus = subscribePortalStatus(setPortalStatus);
+    const unsubscribeAchievements = subscribeAchievementUnlocked((unlocked) => {
+      setAchievementQueue((queue) => {
+        const existing = new Set(queue.map((item) => item.code));
+        const additions = unlocked.filter((item) => !existing.has(item.code));
+        return additions.length > 0 ? [...queue, ...additions] : queue;
+      });
+    });
     setOnPortalSessionExpired(() => {
       setPortalSession(null);
     });
@@ -71,7 +87,8 @@ export function ReactApp(): ReactElement {
         setPortalError(err instanceof Error ? err.message : 'Portal callback failed');
       });
     return () => {
-      unsubscribe();
+      unsubscribeStatus();
+      unsubscribeAchievements();
       setOnPortalSessionExpired(null);
     };
   }, []);
@@ -114,11 +131,13 @@ export function ReactApp(): ReactElement {
 
   useEffect(() => {
     const isSubPage = view !== 'menu';
-    const isModalOpen = Boolean(pendingGame);
+    const isModalOpen = Boolean(pendingGame) || portalDialogOpen;
     const shouldShowBack = isSubPage || isModalOpen;
 
     const handleBack = () => {
-      if (pendingGame) {
+      if (portalDialogOpen) {
+        setPortalDialogOpen(false);
+      } else if (pendingGame) {
         setPendingGame(null);
         if (viewFromHistory(window.history.state) === 'setup') {
           window.history.back();
@@ -129,7 +148,7 @@ export function ReactApp(): ReactElement {
     };
 
     return setEitaaBackButton(shouldShowBack, handleBack);
-  }, [view, pendingGame]);
+  }, [view, pendingGame, portalDialogOpen]);
 
   const updateSetting = (key: SettingKey) => {
     setSettings((current) => {
@@ -193,22 +212,35 @@ export function ReactApp(): ReactElement {
         unlockAudio();
       }}
     >
-      {view === 'menu' && <MenuPage portalStatus={portalStatus} onNavigate={navigate} />}
+      {achievementQueue.length > 0 && (
+        <AchievementUnlockToast key={achievementQueue[0].code} achievement={achievementQueue[0]} onDone={dismissCurrentAchievement} />
+      )}
+      {view === 'menu' && (
+        <MenuPage
+          portalSession={portalSession}
+          portalStatus={portalStatus}
+          onOpenPortal={() => setPortalDialogOpen(true)}
+          onNavigate={navigate}
+        />
+      )}
       {view === 'settings' && (
         <SettingsPage
           settings={settings}
           portalSession={portalSession}
           portalStatus={portalStatus}
-          portalError={portalError}
-          onPortalSessionChange={(nextSession) => {
-            setPortalSession(nextSession);
-            setPortalError(null);
-          }}
+          onOpenPortal={() => setPortalDialogOpen(true)}
           onChange={updateSetting}
           onBack={returnToMenu}
         />
       )}
-      {view === 'stats' && <StatsPage portalSession={portalSession} portalStatus={portalStatus} onBack={returnToMenu} />}
+      {view === 'stats' && (
+        <StatsPage
+          portalSession={portalSession}
+          portalStatus={portalStatus}
+          onOpenPortal={() => setPortalDialogOpen(true)}
+          onBack={returnToMenu}
+        />
+      )}
       {view === 'tic' && <TicTacToePage setup={gameSetup} playerNames={activePlayerNames} onExit={returnToMenu} />}
       {view === 'memory' && <MemoryMatchPage setup={gameSetup} playerNames={activePlayerNames} onExit={returnToMenu} />}
       {view === 'reaction' && <ReactionDuelPage setup={gameSetup} playerNames={activePlayerNames} onExit={returnToMenu} />}
@@ -231,6 +263,18 @@ export function ReactApp(): ReactElement {
             }
           }}
           onStart={startGame}
+        />
+      )}
+      {portalDialogOpen && (
+        <PortalDialog
+          portalSession={portalSession}
+          portalStatus={portalStatus}
+          portalError={portalError}
+          onPortalSessionChange={(nextSession) => {
+            setPortalSession(nextSession);
+            setPortalError(null);
+          }}
+          onClose={() => setPortalDialogOpen(false)}
         />
       )}
     </div>
@@ -365,7 +409,17 @@ const COLOR_WAR_PREVIEW_CELLS: ReadonlyArray<ColorWarPreviewCell> = [
   {},
 ];
 
-function MenuPage({ portalStatus, onNavigate }: { portalStatus: PortalStatus; onNavigate: (view: View) => void }) {
+function MenuPage({
+  portalSession,
+  portalStatus,
+  onOpenPortal,
+  onNavigate,
+}: {
+  portalSession: PortalSession | null;
+  portalStatus: PortalStatus;
+  onOpenPortal: () => void;
+  onNavigate: (view: View) => void;
+}) {
   const { language, t } = useI18n();
 
   useEffect(() => {
@@ -380,7 +434,14 @@ function MenuPage({ portalStatus, onNavigate }: { portalStatus: PortalStatus; on
           <span>{t('appName')}</span>
         </button>
         <div className="menu-topbar-actions">
-          <ConnectionStatus state={portalStatus.connection} />
+          <PortalStatusBadge
+            session={portalSession}
+            status={portalStatus}
+            onClick={() => {
+              playTapSound();
+              onOpenPortal();
+            }}
+          />
           <button
             type="button"
             className="icon-btn"

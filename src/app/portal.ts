@@ -136,6 +136,22 @@ export function computeAchievementProgress(stats: AllStats): AchievementProgress
   }));
 }
 
+export function getNewlyUnlockedAchievements(
+  prevStats: AllStats,
+  nextStats: AllStats,
+  alreadyUnlockedCodes?: ReadonlySet<string>,
+): AchievementDefinition[] {
+  const prevMap = new Map(computeAchievementProgress(prevStats).map((item) => [item.code, item.unlocked]));
+  const nextItems = computeAchievementProgress(nextStats);
+  return ACHIEVEMENTS.filter((def) => {
+    const next = nextItems.find((item) => item.code === def.code);
+    if (!next?.unlocked) return false;
+    if (prevMap.get(def.code)) return false;
+    if (alreadyUnlockedCodes?.has(def.code)) return false;
+    return true;
+  });
+}
+
 export function computeLeaderboardScores(stats: AllStats): Array<{ code: LeaderboardCode; score: number }> {
   const totalBotWins = GAME_KEYS.reduce(
     (sum: number, k: GameKey) =>
@@ -265,9 +281,11 @@ export function getPortalDisplayName(profile: PortalProfile | undefined | null):
 
 type StatusListener = (status: PortalStatus) => void;
 type StatsUpdatedListener = (stats: AllStats) => void;
+type AchievementUnlockedListener = (achievements: AchievementDefinition[]) => void;
 
 const statusListeners = new Set<StatusListener>();
 const statsUpdatedListeners = new Set<StatsUpdatedListener>();
+const achievementUnlockedListeners = new Set<AchievementUnlockedListener>();
 let sessionExpiredHandler: (() => void) | null = null;
 let listenersBound = false;
 
@@ -307,6 +325,13 @@ export function subscribeStatsUpdated(listener: StatsUpdatedListener): () => voi
   statsUpdatedListeners.add(listener);
   return () => {
     statsUpdatedListeners.delete(listener);
+  };
+}
+
+export function subscribeAchievementUnlocked(listener: AchievementUnlockedListener): () => void {
+  achievementUnlockedListeners.add(listener);
+  return () => {
+    achievementUnlockedListeners.delete(listener);
   };
 }
 
@@ -356,7 +381,17 @@ export function initPortalSyncLifecycle(): void {
   if (listenersBound || typeof window === 'undefined') return;
   listenersBound = true;
 
-  setOnStatsRecorded((stats) => {
+  setOnStatsRecorded((stats, prevStats) => {
+    const syncedMap = loadNumberMap(STORAGE_SYNCED_ACH_KEY);
+    const alreadyUnlocked = new Set(
+      Object.entries(syncedMap)
+        .filter(([, p]) => p >= 100)
+        .map(([code]) => code),
+    );
+    const unlocked = getNewlyUnlockedAchievements(prevStats, stats, alreadyUnlocked);
+    if (unlocked.length > 0) {
+      achievementUnlockedListeners.forEach((listener) => listener(unlocked));
+    }
     void syncAllToPortal(stats);
   });
 
@@ -711,28 +746,6 @@ export async function logoutPortal(): Promise<void> {
       // Best-effort revocation
     }
   }
-}
-
-export async function updatePortalDisplayName(displayName: string): Promise<{ session: PortalSession | null; ok: boolean }> {
-  const trimmed = displayName.trim();
-  if (!trimmed) return { session: loadPortalSession(), ok: false };
-
-  const res = await portalFetch('/v1/profile', {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ display_name: trimmed }),
-  });
-
-  if (!res?.ok) return { session: loadPortalSession(), ok: false };
-
-  const session = loadPortalSession();
-  if (!session) return { session: null, ok: false };
-  const updated: PortalSession = {
-    ...session,
-    profile: { ...session.profile, displayName: trimmed },
-  };
-  savePortalSession(updated);
-  return { session: updated, ok: true };
 }
 
 // --- Sync Helpers ---

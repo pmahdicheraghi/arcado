@@ -1,10 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { iconPaths } from '../app/icons';
 import { useI18n } from '../app/i18n';
-import { resolvePortalUrl, type ConnectionState } from '../app/portal';
+import { resolvePortalUrl, type AchievementDefinition, type PortalSession, type PortalStatus } from '../app/portal';
+import { triggerHaptic } from '../app/settings';
 import { Player } from '../app/types';
 import { CelebrationBurst } from './CelebrationBurst';
-import { playTapSound, playWinSound } from '../app/sfx';
+import { playPairSound, playTapSound, playWinSound } from '../app/sfx';
 
 export function Icon({ name, className = 'icon' }: { name: string; className?: string }) {
   return (
@@ -201,14 +202,97 @@ export function GameStatus({
   );
 }
 
-export function ConnectionStatus({ state }: { state: ConnectionState }) {
+export function PortalStatusBadge({
+  session,
+  status,
+  onClick,
+}: {
+  session: PortalSession | null;
+  status: PortalStatus;
+  onClick?: () => void;
+}) {
   const { t } = useI18n();
-  const labelKey = state === 'online' ? 'online' : state === 'offline' ? 'offline' : 'portalUnreachable';
+  const variant = !session
+    ? 'is-disconnected'
+    : status.sync === 'needs_reconnect'
+      ? 'is-warn'
+      : status.connection !== 'online'
+        ? 'is-offline'
+        : 'is-online';
+  const labelKey = !session
+    ? 'portalDisconnectedBadge'
+    : status.sync === 'needs_reconnect'
+      ? 'portalNeedsReconnectShort'
+      : status.connection !== 'online'
+        ? 'portalOfflineBadge'
+        : 'portalConnectedBadge';
+  const label = t(labelKey);
+
+  const content = <Icon name="user" />;
+
+  if (onClick) {
+    return (
+      <button type="button" className={`icon-btn portal-status-btn ${variant}`} onClick={onClick} aria-label={label} title={label}>
+        {content}
+      </button>
+    );
+  }
+
   return (
-    <span className={`topbar-meta connection-status is-${state}`} role="status" aria-live="polite">
-      <span className="online-dot" aria-hidden="true" />
-      {t(labelKey)}
+    <span className={`icon-btn portal-status-btn ${variant}`} role="status" aria-live="polite" aria-label={label} title={label}>
+      {content}
     </span>
+  );
+}
+
+const ACHIEVEMENT_TOAST_DURATION = 3800;
+
+export function AchievementUnlockToast({ achievement, onDone }: { achievement: AchievementDefinition; onDone: () => void }) {
+  const { t } = useI18n();
+  const [closing, setClosing] = useState(false);
+
+  useEffect(() => {
+    setClosing(false);
+    playPairSound();
+    triggerHaptic([16, 30, 22]);
+    const hideTimer = window.setTimeout(() => setClosing(true), ACHIEVEMENT_TOAST_DURATION - 320);
+    const doneTimer = window.setTimeout(onDone, ACHIEVEMENT_TOAST_DURATION);
+    return () => {
+      window.clearTimeout(hideTimer);
+      window.clearTimeout(doneTimer);
+    };
+  }, [achievement.code, onDone]);
+
+  const dismiss = () => {
+    if (closing) return;
+    setClosing(true);
+    window.setTimeout(onDone, 220);
+  };
+
+  return (
+    <div
+      className={`achievement-toast ${closing ? 'is-closing' : ''}`}
+      role="status"
+      aria-live="assertive"
+      aria-atomic="true"
+      onClick={dismiss}
+    >
+      <span className="achievement-toast-shine" aria-hidden="true" />
+      <span className="achievement-toast-badge" aria-hidden="true">
+        <Icon name="trophy" />
+      </span>
+      <div className="achievement-toast-copy">
+        <small>
+          <span className="achievement-toast-spark" aria-hidden="true">
+            ✦
+          </span>{' '}
+          {t('achievementUnlockedLabel')}
+        </small>
+        <strong>{t(achievement.titleKey)}</strong>
+        <span className="achievement-toast-desc">{t(achievement.descKey)}</span>
+      </div>
+      <span className="achievement-toast-bar" aria-hidden="true" />
+    </div>
   );
 }
 
