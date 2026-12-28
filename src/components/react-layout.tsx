@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { iconPaths } from '../app/icons';
 import { useI18n } from '../app/i18n';
+import { resolvePortalUrl, type ConnectionState } from '../app/portal';
 import { Player } from '../app/types';
 import { CelebrationBurst } from './CelebrationBurst';
 import { playTapSound, playWinSound } from '../app/sfx';
@@ -197,5 +198,46 @@ export function GameStatus({
     <div className="game-status" role={role} aria-live={ariaLive}>
       {children}
     </div>
+  );
+}
+
+export function ConnectionStatus({ state }: { state: ConnectionState }) {
+  const { t } = useI18n();
+  const labelKey = state === 'online' ? 'online' : state === 'offline' ? 'offline' : 'portalUnreachable';
+  return (
+    <span className={`topbar-meta connection-status is-${state}`} role="status" aria-live="polite">
+      <span className="online-dot" aria-hidden="true" />
+      {t(labelKey)}
+    </span>
+  );
+}
+
+export function PortalAvatar({ src, name, size = 32 }: { src?: string; name?: string; size?: number }) {
+  const [failed, setFailed] = useState(false);
+  const resolved = resolvePortalUrl(src);
+  const initial = (name || '?').trim().charAt(0).toUpperCase() || '?';
+
+  useEffect(() => {
+    setFailed(false);
+  }, [resolved]);
+
+  if (resolved && !failed) {
+    return (
+      <img
+        className="portal-avatar"
+        src={resolved}
+        alt=""
+        width={size}
+        height={size}
+        style={{ width: size, height: size }}
+        loading="lazy"
+        onError={() => setFailed(true)}
+      />
+    );
+  }
+  return (
+    <span className="portal-avatar portal-avatar-fallback" aria-hidden="true" style={{ width: size, height: size }}>
+      {initial}
+    </span>
   );
 }

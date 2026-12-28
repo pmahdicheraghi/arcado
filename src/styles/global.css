@@ -171,6 +171,24 @@ p {
 .connection-status.is-offline .online-dot {
   background: var(--orange);
 }
+.connection-status.is-degraded .online-dot {
+  background: var(--muted);
+}
+.portal-avatar {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  border-radius: var(--radius-round);
+  object-fit: cover;
+  border: var(--border-thin) solid var(--line-strong);
+  background: var(--panel-2);
+}
+.portal-avatar-fallback {
+  color: var(--acid);
+  font-family: var(--font-mono);
+  font-size: var(--text-detail);
+  font-weight: 700;
+}
 .eyebrow {
   display: flex;
   align-items: center;

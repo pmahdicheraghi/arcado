@@ -111,7 +111,7 @@ export function ReactionDuelPage({ setup, playerNames, onExit }: { setup: GameSe
       return;
     }
     if (attempt.kind === 'late-reaction') {
-      if (player === 'X') {
+      if (mode === 'bot' && player === 'X') {
         bestReactionRef.current = Math.min(bestReactionRef.current ?? Infinity, attempt.reaction);
       }
       if (!(mode === 'bot' && player === 'O')) {
@@ -122,7 +122,7 @@ export function ReactionDuelPage({ setup, playerNames, onExit }: { setup: GameSe
       return;
     }
     if (attempt.kind !== 'reaction') return;
-    if (player === 'X') {
+    if (mode === 'bot' && player === 'X') {
       bestReactionRef.current = Math.min(bestReactionRef.current ?? Infinity, attempt.reaction);
     }
     if (!(mode === 'bot' && player === 'O')) {

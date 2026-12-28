@@ -264,3 +264,69 @@ html[dir='rtl'] .settings-back .icon-arrow {
   color: var(--ink);
   border-color: var(--line-strong);
 }
+.settings-portal-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.settings-portal-meta {
+  display: grid;
+  gap: 2px;
+}
+.settings-portal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.settings-portal-sync {
+  color: var(--acid);
+  font-size: var(--text-caption);
+  line-height: 1.4;
+}
+.settings-portal-sync.is-warn {
+  color: var(--orange);
+}
+.settings-portal-name-form {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+.settings-portal-name-form input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: var(--border-thin) solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--panel-2);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-detail);
+}
+.settings-portal-save-btn {
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 6px 12px;
+  border: var(--border-thin) solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--panel-2);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-detail);
+  font-weight: 600;
+  cursor: pointer;
+}
+.settings-portal-save-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.settings-link-row {
+  text-decoration: none;
+  color: inherit;
+}
+.settings-link-row .icon {
+  width: 18px;
+  height: 18px;
+  color: var(--muted);
+  flex: 0 0 auto;
+}

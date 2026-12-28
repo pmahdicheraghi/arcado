@@ -1,11 +1,26 @@
-import type { AllStats, GameKey } from './stats';
+import {
+  GAME_KEYS,
+  loadStats,
+  mergeStats,
+  normalizeAllStats,
+  saveStats,
+  setOnStatsRecorded,
+  type AllStats,
+  type GameKey,
+} from './stats.ts';
 
 const DEFAULT_PORTAL_URL = 'https://portal.app.mcheraghi.ir';
+const PORTAL_GAME_SLUG = 'arcado';
+const PORTAL_SAVE_SLOT = 'stats-v1';
 const STORAGE_SESSION_KEY = 'arcado-portal-session';
 const STORAGE_PKCE_KEY = 'arcado-portal-pkce';
 const STORAGE_CLIENT_ID_KEY = 'arcado-portal-client-id';
 const STORAGE_SYNCED_ACH_KEY = 'arcado-portal-synced-achievements';
+const STORAGE_SYNCED_LB_KEY = 'arcado-portal-synced-leaderboards';
+const STORAGE_SAVE_VERSION_KEY = 'arcado-portal-save-version';
 const STORAGE_STATS_KEY = 'side-quest-stats';
+const REACHABILITY_TIMEOUT_MS = 5000;
+const OAUTH_SCOPES = 'openid profile achievements:read achievements:write leaderboards:read leaderboards:write saves:read saves:write';
 
 export interface PortalProfile {
   sub: string;
@@ -19,6 +34,16 @@ export interface PortalSession {
   refreshToken?: string;
   expiresAt: number;
   profile: PortalProfile;
+}
+
+export type ConnectionState = 'online' | 'offline' | 'degraded';
+export type PortalSyncState = 'idle' | 'syncing' | 'synced' | 'error' | 'needs_reconnect';
+
+export interface PortalStatus {
+  connection: ConnectionState;
+  sync: PortalSyncState;
+  lastSyncedAt: number | null;
+  lastError: string | null;
 }
 
 export interface AchievementDefinition {
@@ -44,12 +69,54 @@ export interface AchievementProgress {
   unlocked: boolean;
 }
 
+export type LeaderboardCode = 'total_wins' | 'hard_wins' | 'best_streak' | 'reaction_best_ms';
+export type LeaderboardSortOrder = 'asc' | 'desc';
+export type LeaderboardScoreFormat = 'number' | 'time_ms';
+
+export interface LeaderboardMeta {
+  code: LeaderboardCode;
+  sortOrder: LeaderboardSortOrder;
+  scoreFormat: LeaderboardScoreFormat;
+  titleKey: 'lbTotalWins' | 'lbHardWins' | 'lbBestStreak' | 'lbReactionFast';
+  descKey: 'lbTotalWinsDesc' | 'lbHardWinsDesc' | 'lbBestStreakDesc' | 'lbReactionFastDesc';
+}
+
+export const LEADERBOARD_DEFINITIONS: readonly LeaderboardMeta[] = [
+  {
+    code: 'total_wins',
+    sortOrder: 'desc',
+    scoreFormat: 'number',
+    titleKey: 'lbTotalWins',
+    descKey: 'lbTotalWinsDesc',
+  },
+  {
+    code: 'hard_wins',
+    sortOrder: 'desc',
+    scoreFormat: 'number',
+    titleKey: 'lbHardWins',
+    descKey: 'lbHardWinsDesc',
+  },
+  {
+    code: 'best_streak',
+    sortOrder: 'desc',
+    scoreFormat: 'number',
+    titleKey: 'lbBestStreak',
+    descKey: 'lbBestStreakDesc',
+  },
+  {
+    code: 'reaction_best_ms',
+    sortOrder: 'asc',
+    scoreFormat: 'time_ms',
+    titleKey: 'lbReactionFast',
+    descKey: 'lbReactionFastDesc',
+  },
+] as const;
+
 export function computeAchievementProgress(stats: AllStats): AchievementProgress[] {
-  const keys = Object.keys(stats) as GameKey[];
-  const totalWins = keys.reduce((sum, k) => sum + (stats[k]?.wins ?? 0), 0);
-  const bestStreak = Math.max(0, ...keys.map((k) => stats[k]?.bestStreak ?? 0));
-  const hardWins = keys.reduce((sum, k) => sum + (stats[k]?.winsByDifficulty?.hard ?? 0), 0);
-  const playedGames = keys.filter((k) => (stats[k]?.played ?? 0) > 0).length;
+  const totalWins = GAME_KEYS.reduce((sum, k) => sum + (stats[k]?.wins ?? 0), 0);
+  const bestStreak = Math.max(0, ...GAME_KEYS.map((k) => stats[k]?.bestStreak ?? 0));
+  const hardWins = GAME_KEYS.reduce((sum, k) => sum + (stats[k]?.winsByDifficulty?.hard ?? 0), 0);
+  const playedGames = GAME_KEYS.filter((k) => (stats[k]?.played ?? 0) > 0).length;
   const bestReactionMs = stats.reaction?.bestReactionMs;
 
   const raw: Array<[string, number]> = [
@@ -58,7 +125,7 @@ export function computeAchievementProgress(stats: AllStats): AchievementProgress
     ['streak_3', bestStreak >= 3 ? 100 : Math.min(99, Math.round((bestStreak / 3) * 100))],
     ['streak_5', bestStreak >= 5 ? 100 : Math.min(99, Math.round((bestStreak / 5) * 100))],
     ['hard_win', hardWins >= 1 ? 100 : 0],
-    ['all_games_played', keys.length > 0 ? Math.min(100, Math.round((playedGames / keys.length) * 100)) : 0],
+    ['all_games_played', GAME_KEYS.length > 0 ? Math.min(100, Math.round((playedGames / GAME_KEYS.length) * 100)) : 0],
     ['reaction_fast', typeof bestReactionMs === 'number' && bestReactionMs > 0 && bestReactionMs <= 250 ? 100 : 0],
   ];
 
@@ -67,6 +134,32 @@ export function computeAchievementProgress(stats: AllStats): AchievementProgress
     progress,
     unlocked: progress >= 100,
   }));
+}
+
+export function computeLeaderboardScores(stats: AllStats): Array<{ code: LeaderboardCode; score: number }> {
+  const totalBotWins = GAME_KEYS.reduce(
+    (sum: number, k: GameKey) =>
+      sum + (stats[k]?.winsByDifficulty?.easy ?? 0) + (stats[k]?.winsByDifficulty?.normal ?? 0) + (stats[k]?.winsByDifficulty?.hard ?? 0),
+    0,
+  );
+  const hardWins = GAME_KEYS.reduce((sum: number, k: GameKey) => sum + (stats[k]?.winsByDifficulty?.hard ?? 0), 0);
+  const bestBotStreak = Math.max(0, ...GAME_KEYS.map((k: GameKey) => stats[k]?.botBestStreak ?? 0));
+  const bestReactionMs = stats.reaction?.bestReactionMs;
+
+  const scores: Array<{ code: LeaderboardCode; score: number }> = [];
+  if (totalBotWins > 0) scores.push({ code: 'total_wins', score: totalBotWins });
+  if (hardWins > 0) scores.push({ code: 'hard_wins', score: hardWins });
+  if (bestBotStreak > 0) scores.push({ code: 'best_streak', score: bestBotStreak });
+  if (typeof bestReactionMs === 'number' && bestReactionMs > 0) {
+    scores.push({ code: 'reaction_best_ms', score: Math.round(bestReactionMs) });
+  }
+  return scores;
+}
+
+export function shouldSubmitLeaderboardScore(previous: number | undefined, next: number, sortOrder: LeaderboardSortOrder): boolean {
+  if (!Number.isFinite(next) || next <= 0) return false;
+  if (previous === undefined || !Number.isFinite(previous)) return true;
+  return sortOrder === 'asc' ? next < previous : next > previous;
 }
 
 export function base64UrlEncode(bytes: Uint8Array): string {
@@ -85,6 +178,18 @@ function getEnv(key: 'VITE_PORTAL_URL' | 'VITE_PORTAL_CLIENT_ID'): string {
 
 export function getPortalBaseUrl(): string {
   return (getEnv('VITE_PORTAL_URL') || DEFAULT_PORTAL_URL).replace(/\/+$/, '');
+}
+
+export function getPortalStoreUrl(): string {
+  return `${getPortalBaseUrl()}/games/${PORTAL_GAME_SLUG}`;
+}
+
+export function resolvePortalUrl(url: string | undefined | null): string | undefined {
+  if (!url) return undefined;
+  const trimmed = url.trim();
+  if (!trimmed) return undefined;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return `${getPortalBaseUrl()}${trimmed.startsWith('/') ? '' : '/'}${trimmed}`;
 }
 
 function getPortalApiBaseUrl(): string {
@@ -156,6 +261,132 @@ export function getPortalDisplayName(profile: PortalProfile | undefined | null):
   return (profile.displayName || profile.username || '').trim();
 }
 
+// --- Connection & Sync Status Store ---
+
+type StatusListener = (status: PortalStatus) => void;
+type StatsUpdatedListener = (stats: AllStats) => void;
+
+const statusListeners = new Set<StatusListener>();
+const statsUpdatedListeners = new Set<StatsUpdatedListener>();
+let sessionExpiredHandler: (() => void) | null = null;
+let listenersBound = false;
+
+let currentStatus: PortalStatus = {
+  connection: typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'online',
+  sync: 'idle',
+  lastSyncedAt: null,
+  lastError: null,
+};
+
+function updateStatus(patch: Partial<PortalStatus>): void {
+  const next: PortalStatus = { ...currentStatus, ...patch };
+  if (
+    next.connection === currentStatus.connection &&
+    next.sync === currentStatus.sync &&
+    next.lastSyncedAt === currentStatus.lastSyncedAt &&
+    next.lastError === currentStatus.lastError
+  ) {
+    return;
+  }
+  currentStatus = next;
+  statusListeners.forEach((listener) => listener(currentStatus));
+}
+
+export function getPortalStatus(): PortalStatus {
+  return currentStatus;
+}
+
+export function subscribePortalStatus(listener: StatusListener): () => void {
+  statusListeners.add(listener);
+  return () => {
+    statusListeners.delete(listener);
+  };
+}
+
+export function subscribeStatsUpdated(listener: StatsUpdatedListener): () => void {
+  statsUpdatedListeners.add(listener);
+  return () => {
+    statsUpdatedListeners.delete(listener);
+  };
+}
+
+export function setOnPortalSessionExpired(handler: (() => void) | null): void {
+  sessionExpiredHandler = handler;
+}
+
+async function fetchWithTimeout(input: string, init?: RequestInit, timeoutMs = REACHABILITY_TIMEOUT_MS): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(input, { ...init, signal: init?.signal ?? controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+let reachabilityPromise: Promise<ConnectionState> | null = null;
+
+export function checkPortalReachability(): Promise<ConnectionState> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    updateStatus({ connection: 'offline' });
+    return Promise.resolve('offline');
+  }
+  if (reachabilityPromise) return reachabilityPromise;
+
+  // Use a CORS-enabled public endpoint (/v1/games/arcado); /healthz does not emit Access-Control-Allow-Origin.
+  reachabilityPromise = fetchWithTimeout(`${getPortalApiBaseUrl()}/v1/games/${PORTAL_GAME_SLUG}`, { cache: 'no-store' })
+    .then((res) => {
+      const state: ConnectionState = res.ok || res.status < 500 ? 'online' : 'degraded';
+      updateStatus({ connection: state });
+      return state;
+    })
+    .catch(() => {
+      const state: ConnectionState = typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'degraded';
+      updateStatus({ connection: state });
+      return state;
+    })
+    .finally(() => {
+      reachabilityPromise = null;
+    });
+
+  return reachabilityPromise;
+}
+
+export function initPortalSyncLifecycle(): void {
+  if (listenersBound || typeof window === 'undefined') return;
+  listenersBound = true;
+
+  setOnStatsRecorded((stats) => {
+    void syncAllToPortal(stats);
+  });
+
+  const handleOnline = () => {
+    void checkPortalReachability().then((state) => {
+      if (state === 'online' && loadPortalSession()) {
+        void syncAllToPortal();
+      }
+    });
+  };
+  const handleOffline = () => {
+    updateStatus({ connection: 'offline' });
+  };
+  const handleVisibility = () => {
+    if (document.visibilityState === 'visible') {
+      void checkPortalReachability().then((state) => {
+        if (state === 'online' && loadPortalSession()) {
+          void syncAllToPortal();
+        }
+      });
+    }
+  };
+
+  window.addEventListener('online', handleOnline);
+  window.addEventListener('offline', handleOffline);
+  document.addEventListener('visibilitychange', handleVisibility);
+}
+
+// --- OAuth2 PKCE ---
+
 function getRedirectUri(): string {
   return `${window.location.origin}${window.location.pathname}`;
 }
@@ -191,7 +422,7 @@ export async function startPortalLogin(): Promise<void> {
     redirect_uri: redirectUri,
     code_challenge: codeChallenge,
     code_challenge_method: 'S256',
-    scope: 'openid profile achievements:read achievements:write',
+    scope: OAUTH_SCOPES,
     state,
   });
 
@@ -215,7 +446,7 @@ interface UserInfoResponse {
 }
 
 async function fetchUserProfile(accessToken: string): Promise<PortalProfile> {
-  const res = await fetch(`${getPortalApiBaseUrl()}/oauth/userinfo`, {
+  const res = await fetchWithTimeout(`${getPortalApiBaseUrl()}/oauth/userinfo`, {
     headers: { Authorization: `Bearer ${accessToken}` },
   });
   if (!res.ok) {
@@ -226,7 +457,7 @@ async function fetchUserProfile(accessToken: string): Promise<PortalProfile> {
     sub: data.sub ?? '',
     username: data.preferred_username || data.username,
     displayName: data.display_name || data.name || data.preferred_username || data.username,
-    avatarUrl: data.avatar_url || data.picture,
+    avatarUrl: resolvePortalUrl(data.avatar_url || data.picture),
   };
 }
 
@@ -255,7 +486,7 @@ async function runPortalCallback(): Promise<{
     return { session: loadPortalSession() };
   }
 
-  window.history.replaceState({}, '', window.location.pathname);
+  window.history.replaceState(window.history.state, '', window.location.pathname);
 
   if (error) {
     localStorage.removeItem(STORAGE_PKCE_KEY);
@@ -268,7 +499,13 @@ async function runPortalCallback(): Promise<{
     return { session: loadPortalSession(), error: 'Missing PKCE state' };
   }
 
-  const pkce = JSON.parse(rawPkce) as { codeVerifier: string; state: string; redirectUri: string };
+  let pkce: { codeVerifier: string; state: string; redirectUri: string };
+  try {
+    pkce = JSON.parse(rawPkce) as { codeVerifier: string; state: string; redirectUri: string };
+  } catch {
+    return { session: loadPortalSession(), error: 'Corrupted PKCE state' };
+  }
+
   if (!state || state !== pkce.state) {
     return { session: loadPortalSession(), error: 'Invalid OAuth state' };
   }
@@ -286,7 +523,7 @@ async function runPortalCallback(): Promise<{
     code_verifier: pkce.codeVerifier,
   });
 
-  const tokenRes = await fetch(`${getPortalApiBaseUrl()}/oauth/token`, {
+  const tokenRes = await fetchWithTimeout(`${getPortalApiBaseUrl()}/oauth/token`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body,
@@ -305,42 +542,69 @@ async function runPortalCallback(): Promise<{
     profile,
   };
   savePortalSession(session);
+  updateStatus({ connection: 'online', sync: 'idle', lastError: null });
   return { session };
 }
 
+// Single-flight refresh lock so parallel portalFetch calls never race on rotating refresh_token.
+let refreshPromise: Promise<PortalSession | null> | null = null;
+
+function expireSession(): void {
+  savePortalSession(null);
+  updateStatus({ sync: 'idle', lastError: null });
+  sessionExpiredHandler?.();
+}
+
 async function refreshSession(session: PortalSession): Promise<PortalSession | null> {
+  if (refreshPromise) return refreshPromise;
   const clientId = getPortalClientId();
   if (!session.refreshToken || !clientId) {
-    savePortalSession(null);
+    expireSession();
     return null;
   }
 
-  try {
-    const res = await fetch(`${getPortalApiBaseUrl()}/oauth/token`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        grant_type: 'refresh_token',
-        client_id: clientId,
-        refresh_token: session.refreshToken,
-      }),
-    });
-    if (!res.ok) {
-      savePortalSession(null);
+  refreshPromise = (async () => {
+    try {
+      const res = await fetchWithTimeout(`${getPortalApiBaseUrl()}/oauth/token`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          grant_type: 'refresh_token',
+          client_id: clientId,
+          refresh_token: session.refreshToken!,
+        }),
+      });
+      if (res.status === 400 || res.status === 401) {
+        updateStatus({ connection: 'online' });
+        expireSession();
+        return null;
+      }
+      if (!res.ok) {
+        updateStatus({ connection: 'degraded' });
+        return null;
+      }
+      const tokens = (await res.json()) as TokenResponse;
+      const latest = loadPortalSession() ?? session;
+      const next: PortalSession = {
+        ...latest,
+        accessToken: tokens.access_token,
+        refreshToken: tokens.refresh_token ?? latest.refreshToken,
+        expiresAt: Date.now() + (tokens.expires_in ?? 3600) * 1000,
+      };
+      savePortalSession(next);
+      updateStatus({ connection: 'online' });
+      return next;
+    } catch {
+      updateStatus({
+        connection: typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'degraded',
+      });
       return null;
+    } finally {
+      refreshPromise = null;
     }
-    const tokens = (await res.json()) as TokenResponse;
-    const next: PortalSession = {
-      ...session,
-      accessToken: tokens.access_token,
-      refreshToken: tokens.refresh_token ?? session.refreshToken,
-      expiresAt: Date.now() + (tokens.expires_in ?? 3600) * 1000,
-    };
-    savePortalSession(next);
-    return next;
-  } catch {
-    return null;
-  }
+  })();
+
+  return refreshPromise;
 }
 
 async function portalFetch(path: string, init?: RequestInit): Promise<Response | null> {
@@ -353,7 +617,7 @@ async function portalFetch(path: string, init?: RequestInit): Promise<Response |
   }
 
   const doFetch = (token: string) =>
-    fetch(`${getPortalApiBaseUrl()}${path}`, {
+    fetchWithTimeout(`${getPortalApiBaseUrl()}${path}`, {
       ...init,
       headers: {
         ...(init?.headers ?? {}),
@@ -361,29 +625,81 @@ async function portalFetch(path: string, init?: RequestInit): Promise<Response |
       },
     });
 
-  let res = await doFetch(session.accessToken);
-  if (res.status === 401 && session.refreshToken) {
+  let res: Response;
+  try {
+    res = await doFetch(session.accessToken);
+  } catch {
+    updateStatus({
+      connection: typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'degraded',
+    });
+    return null;
+  }
+
+  updateStatus({ connection: res.status >= 500 ? 'degraded' : 'online' });
+
+  if (res.status === 401) {
+    if (!session.refreshToken) {
+      expireSession();
+      return null;
+    }
     const refreshed = await refreshSession(session);
     if (!refreshed) return null;
-    res = await doFetch(refreshed.accessToken);
+    try {
+      res = await doFetch(refreshed.accessToken);
+      updateStatus({ connection: res.status >= 500 ? 'degraded' : 'online' });
+      if (res.status === 401) {
+        expireSession();
+        return null;
+      }
+    } catch {
+      updateStatus({
+        connection: typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'degraded',
+      });
+      return null;
+    }
   }
+
   return res;
+}
+
+function clearPortalSyncCaches(): void {
+  try {
+    localStorage.removeItem(STORAGE_SYNCED_ACH_KEY);
+    localStorage.removeItem(STORAGE_SYNCED_LB_KEY);
+    localStorage.removeItem(STORAGE_SAVE_VERSION_KEY);
+  } catch {
+    // Ignore
+  }
 }
 
 export async function logoutPortal(): Promise<void> {
   const session = loadPortalSession();
   const clientId = getPortalClientId();
-  savePortalSession(null);
-  try {
-    localStorage.removeItem(STORAGE_SYNCED_ACH_KEY);
-    localStorage.removeItem(STORAGE_STATS_KEY);
-  } catch {
-    // Ignore
+
+  // Best-effort push so switching accounts on a shared device does not lose the departing user's stats.
+  let syncedBeforeLogout = false;
+  if (session) {
+    try {
+      syncedBeforeLogout = await syncCloudSave();
+    } catch {
+      syncedBeforeLogout = false;
+    }
   }
+
+  savePortalSession(null);
+  clearPortalSyncCaches();
+  if (syncedBeforeLogout) {
+    try {
+      localStorage.removeItem(STORAGE_STATS_KEY);
+    } catch {
+      // Ignore
+    }
+  }
+  updateStatus({ sync: 'idle', lastSyncedAt: null, lastError: null });
 
   if (session?.refreshToken && clientId) {
     try {
-      await fetch(`${getPortalApiBaseUrl()}/oauth/revoke`, {
+      await fetchWithTimeout(`${getPortalApiBaseUrl()}/oauth/revoke`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams({
@@ -397,9 +713,9 @@ export async function logoutPortal(): Promise<void> {
   }
 }
 
-export async function updatePortalDisplayName(displayName: string): Promise<PortalSession | null> {
+export async function updatePortalDisplayName(displayName: string): Promise<{ session: PortalSession | null; ok: boolean }> {
   const trimmed = displayName.trim();
-  if (!trimmed) return loadPortalSession();
+  if (!trimmed) return { session: loadPortalSession(), ok: false };
 
   const res = await portalFetch('/v1/profile', {
     method: 'PATCH',
@@ -407,63 +723,235 @@ export async function updatePortalDisplayName(displayName: string): Promise<Port
     body: JSON.stringify({ display_name: trimmed }),
   });
 
-  if (!res?.ok) return loadPortalSession();
+  if (!res?.ok) return { session: loadPortalSession(), ok: false };
 
   const session = loadPortalSession();
-  if (!session) return null;
+  if (!session) return { session: null, ok: false };
   const updated: PortalSession = {
     ...session,
     profile: { ...session.profile, displayName: trimmed },
   };
   savePortalSession(updated);
-  return updated;
+  return { session: updated, ok: true };
 }
 
-function loadSyncedMap(): Record<string, number> {
+// --- Sync Helpers ---
+
+function loadNumberMap(key: string): Record<string, number> {
   try {
-    return JSON.parse(localStorage.getItem(STORAGE_SYNCED_ACH_KEY) ?? '{}') as Record<string, number>;
+    return JSON.parse(localStorage.getItem(key) ?? '{}') as Record<string, number>;
   } catch {
     return {};
   }
 }
 
-function saveSyncedMap(map: Record<string, number>): void {
+function saveNumberMap(key: string, map: Record<string, number>): void {
   try {
-    localStorage.setItem(STORAGE_SYNCED_ACH_KEY, JSON.stringify(map));
+    localStorage.setItem(key, JSON.stringify(map));
   } catch {
     // Ignore
   }
 }
 
-export async function syncAchievementsToPortal(stats: AllStats): Promise<void> {
-  if (!loadPortalSession()) return;
+function loadSaveVersion(): string | null {
+  try {
+    return localStorage.getItem(STORAGE_SAVE_VERSION_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function setSaveVersion(version: string | null): void {
+  try {
+    if (!version) localStorage.removeItem(STORAGE_SAVE_VERSION_KEY);
+    else localStorage.setItem(STORAGE_SAVE_VERSION_KEY, version);
+  } catch {
+    // Ignore
+  }
+}
+
+async function syncCloudSave(inputStats?: AllStats): Promise<boolean> {
+  if (!loadPortalSession()) return false;
+  let local = inputStats ?? loadStats();
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const getRes = await portalFetch(`/v1/saves/${PORTAL_SAVE_SLOT}`);
+    if (!getRes) return false;
+
+    if (getRes.status === 403) {
+      updateStatus({ sync: 'needs_reconnect', lastError: 'missing_scope' });
+      return false;
+    }
+
+    let remoteVersion: string | null = null;
+    let merged = local;
+    let needsUpload = true;
+
+    if (getRes.ok) {
+      remoteVersion = getRes.headers.get('X-Save-Version') || getRes.headers.get('ETag')?.replace(/"/g, '') || loadSaveVersion();
+      try {
+        const remoteRaw = await getRes.json();
+        const remoteStats = normalizeAllStats((remoteRaw as { stats?: unknown })?.stats ?? remoteRaw);
+        merged = mergeStats(local, remoteStats);
+        if (JSON.stringify(merged) !== JSON.stringify(local)) {
+          local = merged;
+          saveStats(merged);
+          statsUpdatedListeners.forEach((listener) => listener(merged));
+        }
+        if (JSON.stringify(merged) === JSON.stringify(remoteStats)) {
+          needsUpload = false;
+        }
+      } catch {
+        // Corrupt remote save: overwrite with local merged state
+      }
+    } else if (getRes.status !== 404) {
+      return false;
+    }
+
+    if (!needsUpload) {
+      if (remoteVersion) setSaveVersion(remoteVersion);
+      return true;
+    }
+
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (remoteVersion) headers['X-Expected-Version'] = remoteVersion;
+
+    const putRes = await portalFetch(`/v1/saves/${PORTAL_SAVE_SLOT}`, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ version: 1, updatedAt: new Date().toISOString(), stats: merged }),
+    });
+
+    if (!putRes) return false;
+    if (putRes.status === 403) {
+      updateStatus({ sync: 'needs_reconnect', lastError: 'missing_scope' });
+      return false;
+    }
+    if (putRes.status === 409) {
+      // Optimistic locking conflict — re-fetch and merge once more.
+      continue;
+    }
+    if (!putRes.ok) return false;
+
+    const nextVersion = putRes.headers.get('X-Save-Version') || putRes.headers.get('ETag')?.replace(/"/g, '') || null;
+    if (nextVersion) setSaveVersion(nextVersion);
+    return true;
+  }
+
+  return false;
+}
+
+export async function syncAchievementsToPortal(stats: AllStats): Promise<boolean> {
+  if (!loadPortalSession()) return false;
 
   const items = computeAchievementProgress(stats);
-  const synced = loadSyncedMap();
+  const synced = loadNumberMap(STORAGE_SYNCED_ACH_KEY);
   let changed = false;
+  let hadFailure = false;
 
   for (const item of items) {
     if (item.progress <= 0) continue;
     if ((synced[item.code] ?? 0) >= item.progress) continue;
 
-    try {
-      const res = await portalFetch('/v1/achievements/unlock', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code: item.code, progress: item.progress }),
-      });
-      if (res?.ok) {
-        synced[item.code] = item.progress;
-        changed = true;
-      }
-    } catch {
-      // Will retry on next match
+    const res = await portalFetch('/v1/achievements/unlock', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: item.code, progress: item.progress }),
+    });
+    if (!res) {
+      hadFailure = true;
+      break;
+    }
+    if (res.status === 403) {
+      updateStatus({ sync: 'needs_reconnect', lastError: 'missing_scope' });
+      return false;
+    }
+    if (res.ok) {
+      synced[item.code] = item.progress;
+      changed = true;
+    } else {
+      hadFailure = true;
     }
   }
 
   if (changed) {
-    saveSyncedMap(synced);
+    saveNumberMap(STORAGE_SYNCED_ACH_KEY, synced);
   }
+  return !hadFailure;
+}
+
+export async function syncLeaderboardsToPortal(stats: AllStats): Promise<boolean> {
+  if (!loadPortalSession()) return false;
+
+  const scores = computeLeaderboardScores(stats);
+  const synced = loadNumberMap(STORAGE_SYNCED_LB_KEY);
+  let changed = false;
+  let hadFailure = false;
+
+  for (const entry of scores) {
+    const def = LEADERBOARD_DEFINITIONS.find((d) => d.code === entry.code);
+    if (!def) continue;
+    if (!shouldSubmitLeaderboardScore(synced[entry.code], entry.score, def.sortOrder)) continue;
+
+    const res = await portalFetch(`/v1/leaderboards/${encodeURIComponent(entry.code)}/scores`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ score: entry.score }),
+    });
+    if (!res) {
+      hadFailure = true;
+      break;
+    }
+    if (res.status === 403) {
+      updateStatus({ sync: 'needs_reconnect', lastError: 'missing_scope' });
+      return false;
+    }
+    if (res.status === 404) {
+      // Leaderboard not created yet in Portal Studio Console; skip quietly.
+      continue;
+    }
+    if (res.ok) {
+      synced[entry.code] = entry.score;
+      changed = true;
+    } else {
+      hadFailure = true;
+    }
+  }
+
+  if (changed) {
+    saveNumberMap(STORAGE_SYNCED_LB_KEY, synced);
+  }
+  return !hadFailure;
+}
+
+let activeSyncPromise: Promise<void> | null = null;
+
+export function syncAllToPortal(stats?: AllStats): Promise<void> {
+  if (!loadPortalSession()) return Promise.resolve();
+  if (activeSyncPromise) return activeSyncPromise;
+
+  activeSyncPromise = (async () => {
+    updateStatus({ sync: 'syncing', lastError: null });
+    const saveOk = await syncCloudSave(stats);
+    const latestStats = loadStats();
+    const achOk = await syncAchievementsToPortal(latestStats);
+    const lbOk = await syncLeaderboardsToPortal(latestStats);
+
+    if (currentStatus.sync === 'needs_reconnect') {
+      return;
+    }
+    if (saveOk && achOk && lbOk) {
+      updateStatus({ sync: 'synced', lastSyncedAt: Date.now(), lastError: null });
+    } else if (!loadPortalSession()) {
+      updateStatus({ sync: 'idle', lastError: null });
+    } else {
+      updateStatus({ sync: 'error', lastError: 'sync_failed' });
+    }
+  })().finally(() => {
+    activeSyncPromise = null;
+  });
+
+  return activeSyncPromise;
 }
 
 export interface RemoteAchievement {
@@ -472,21 +960,126 @@ export interface RemoteAchievement {
   unlocked_at?: string | null;
 }
 
-export async function fetchPortalAchievements(): Promise<RemoteAchievement[]> {
+export async function fetchPortalAchievements(): Promise<{ items: RemoteAchievement[]; ok: boolean }> {
+  const res = await portalFetch('/v1/achievements');
+  if (!res) return { items: [], ok: false };
+  if (res.status === 403) {
+    updateStatus({ sync: 'needs_reconnect', lastError: 'missing_scope' });
+    return { items: [], ok: false };
+  }
+  if (!res.ok) return { items: [], ok: false };
+
   try {
-    const res = await portalFetch('/v1/achievements');
-    if (!res?.ok) return [];
     const data = (await res.json()) as { achievements?: RemoteAchievement[] } | RemoteAchievement[];
     const list = Array.isArray(data) ? data : (data.achievements ?? []);
-    const synced = loadSyncedMap();
+    const synced = loadNumberMap(STORAGE_SYNCED_ACH_KEY);
     for (const item of list) {
       if (typeof item.code === 'string' && typeof item.progress === 'number') {
         synced[item.code] = Math.max(synced[item.code] ?? 0, item.progress);
       }
     }
-    saveSyncedMap(synced);
-    return list;
+    saveNumberMap(STORAGE_SYNCED_ACH_KEY, synced);
+    return { items: list, ok: true };
   } catch {
-    return [];
+    return { items: [], ok: false };
+  }
+}
+
+export interface LeaderboardEntry {
+  rank: number;
+  user_id?: string;
+  username?: string;
+  display_name: string;
+  avatar_url?: string;
+  score: number;
+  is_viewer?: boolean;
+  achieved_at?: string;
+}
+
+export interface LeaderboardBoard {
+  code: string;
+  title: string;
+  description?: string;
+  sort_order: LeaderboardSortOrder;
+  score_format: LeaderboardScoreFormat;
+  entry_count?: number;
+}
+
+export interface LeaderboardResponse {
+  board: LeaderboardBoard | null;
+  entries: LeaderboardEntry[];
+  me: LeaderboardEntry | null;
+  page: number;
+  pages: number;
+  status: 'ok' | 'not_found' | 'needs_reconnect' | 'offline';
+}
+
+function normalizeEntry(raw: LeaderboardEntry): LeaderboardEntry {
+  return {
+    ...raw,
+    avatar_url: resolvePortalUrl(raw.avatar_url),
+  };
+}
+
+export async function fetchPortalLeaderboard(code: LeaderboardCode, page = 1): Promise<LeaderboardResponse> {
+  const empty = (status: LeaderboardResponse['status']): LeaderboardResponse => ({
+    board: null,
+    entries: [],
+    me: null,
+    page: 1,
+    pages: 1,
+    status,
+  });
+
+  const query = `?page=${Math.max(1, page)}`;
+  let res: Response | null = null;
+
+  if (loadPortalSession()) {
+    res = await portalFetch(`/v1/leaderboards/${encodeURIComponent(code)}${query}`);
+    if (res?.status === 403) {
+      updateStatus({ sync: 'needs_reconnect', lastError: 'missing_scope' });
+      // Fall back to public leaderboard view so players can still browse rankings.
+      res = null;
+    }
+  }
+
+  if (!res) {
+    try {
+      res = await fetchWithTimeout(
+        `${getPortalApiBaseUrl()}/v1/games/${PORTAL_GAME_SLUG}/leaderboards/${encodeURIComponent(code)}${query}`,
+      );
+      updateStatus({ connection: res.status >= 500 ? 'degraded' : 'online' });
+    } catch {
+      updateStatus({
+        connection: typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'degraded',
+      });
+      return empty('offline');
+    }
+  }
+
+  if (res.status === 404) return empty('not_found');
+  if (!res.ok) return empty('offline');
+
+  try {
+    const data = (await res.json()) as {
+      board?: LeaderboardBoard;
+      entries?: LeaderboardEntry[];
+      me?: LeaderboardEntry | null;
+      viewer?: LeaderboardEntry | null;
+      page?: number;
+      pages?: number;
+    };
+    const entries = (data.entries ?? []).map(normalizeEntry);
+    const meRaw = data.me ?? data.viewer ?? entries.find((e) => e.is_viewer) ?? null;
+    return {
+      board: data.board ?? null,
+      entries,
+      me: meRaw ? normalizeEntry(meRaw) : null,
+      page: data.page ?? 1,
+      pages: data.pages ?? 1,
+      status: 'ok',
+    };
+  } catch {
+    return empty('offline');
   }
 }

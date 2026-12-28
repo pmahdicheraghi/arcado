@@ -19,16 +19,21 @@ import { GameSetupDialog } from '../components/GameSetupDialog';
 import { StatsPage } from '../components/StatsDialog';
 import { translate, useI18n, type Language } from './i18n';
 import { animateIn } from './animation';
-import { Icon } from '../components/react-layout';
+import { ConnectionStatus, Icon } from '../components/react-layout';
 import { normalizePlayerName, type PlayerNames } from './player-names';
 import {
+  checkPortalReachability,
   getPortalDisplayName,
+  getPortalStatus,
   handlePortalCallbackIfPresent,
+  initPortalSyncLifecycle,
   loadPortalSession,
-  syncAchievementsToPortal,
+  setOnPortalSessionExpired,
+  subscribePortalStatus,
+  syncAllToPortal,
   type PortalSession,
+  type PortalStatus,
 } from './portal';
-import { loadStats } from './stats';
 
 type HistoryView = View | 'setup';
 const HISTORY_VIEW_KEY = 'sideQuestView';
@@ -40,6 +45,7 @@ export function ReactApp(): ReactElement {
   const [gameSetup, setGameSetup] = useState<GameSetup>({ mode: 'bot', difficulty: 'normal', rounds: 3 });
   const [settings, setSettings] = useState<Settings>(() => loadSettings());
   const [portalSession, setPortalSession] = useState<PortalSession | null>(() => loadPortalSession());
+  const [portalStatus, setPortalStatus] = useState<PortalStatus>(() => getPortalStatus());
   const [portalError, setPortalError] = useState<string | null>(null);
   const musicRef = useRef<MusicController | null>(null);
 
@@ -47,17 +53,27 @@ export function ReactApp(): ReactElement {
 
   useEffect(() => {
     initEitaaSdk();
+    initPortalSyncLifecycle();
+    const unsubscribe = subscribePortalStatus(setPortalStatus);
+    setOnPortalSessionExpired(() => {
+      setPortalSession(null);
+    });
+    void checkPortalReachability();
     void handlePortalCallbackIfPresent()
       .then(({ session, error }) => {
         if (error) setPortalError(error);
         if (session) {
           setPortalSession(session);
-          void syncAchievementsToPortal(loadStats());
+          void syncAllToPortal();
         }
       })
       .catch((err) => {
         setPortalError(err instanceof Error ? err.message : 'Portal callback failed');
       });
+    return () => {
+      unsubscribe();
+      setOnPortalSessionExpired(null);
+    };
   }, []);
 
   useEffect(() => {
@@ -177,11 +193,12 @@ export function ReactApp(): ReactElement {
         unlockAudio();
       }}
     >
-      {view === 'menu' && <MenuPage onNavigate={navigate} />}
+      {view === 'menu' && <MenuPage portalStatus={portalStatus} onNavigate={navigate} />}
       {view === 'settings' && (
         <SettingsPage
           settings={settings}
           portalSession={portalSession}
+          portalStatus={portalStatus}
           portalError={portalError}
           onPortalSessionChange={(nextSession) => {
             setPortalSession(nextSession);
@@ -191,7 +208,7 @@ export function ReactApp(): ReactElement {
           onBack={returnToMenu}
         />
       )}
-      {view === 'stats' && <StatsPage portalSession={portalSession} onBack={returnToMenu} />}
+      {view === 'stats' && <StatsPage portalSession={portalSession} portalStatus={portalStatus} onBack={returnToMenu} />}
       {view === 'tic' && <TicTacToePage setup={gameSetup} playerNames={activePlayerNames} onExit={returnToMenu} />}
       {view === 'memory' && <MemoryMatchPage setup={gameSetup} playerNames={activePlayerNames} onExit={returnToMenu} />}
       {view === 'reaction' && <ReactionDuelPage setup={gameSetup} playerNames={activePlayerNames} onExit={returnToMenu} />}
@@ -348,24 +365,12 @@ const COLOR_WAR_PREVIEW_CELLS: ReadonlyArray<ColorWarPreviewCell> = [
   {},
 ];
 
-function MenuPage({ onNavigate }: { onNavigate: (view: View) => void }) {
+function MenuPage({ portalStatus, onNavigate }: { portalStatus: PortalStatus; onNavigate: (view: View) => void }) {
   const { language, t } = useI18n();
-  const [isOnline, setIsOnline] = useState(() => navigator.onLine);
 
   useEffect(() => {
     animateIn('.welcome > *, .game-card, .menu-footer');
   }, [language]);
-
-  useEffect(() => {
-    const handleOnline = () => setIsOnline(true);
-    const handleOffline = () => setIsOnline(false);
-    window.addEventListener('online', handleOnline);
-    window.addEventListener('offline', handleOffline);
-    return () => {
-      window.removeEventListener('online', handleOnline);
-      window.removeEventListener('offline', handleOffline);
-    };
-  }, []);
 
   return (
     <main className="shell menu-screen">
@@ -375,10 +380,7 @@ function MenuPage({ onNavigate }: { onNavigate: (view: View) => void }) {
           <span>{t('appName')}</span>
         </button>
         <div className="menu-topbar-actions">
-          <span className={`topbar-meta connection-status ${isOnline ? 'is-online' : 'is-offline'}`} role="status" aria-live="polite">
-            <span className="online-dot" aria-hidden="true" />
-            {t(isOnline ? 'online' : 'offline')}
-          </span>
+          <ConnectionStatus state={portalStatus.connection} />
           <button
             type="button"
             className="icon-btn"
